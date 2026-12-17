@@ -90,9 +90,10 @@ class NightRecorder extends ChangeNotifier {
       onFrame: _onFrame,
       onRejected: (e, r) => _debug?.addEvent(DebugEvent.rejected(e, r)),
     );
-    _debug = DebugMode.enabled.value
-        ? await NightDebugLog.open(await _store.debugDir(s.id), sampleRate)
-        : null;
+    if (DebugMode.enabled.value) {
+      _debug =
+          await NightDebugLog.open(await _store.debugDir(s.id), sampleRate);
+    }
 
     // Keeps the microphone (and CPU) running with the screen locked.
     await NightService.start();
@@ -109,8 +110,7 @@ class NightRecorder extends ChangeNotifier {
       ));
     } catch (_) {
       await NightService.stop();
-      await _debug?.close();
-      _debug = null;
+      await _closeDebug();
       rethrow;
     }
     _sub = stream.listen(
@@ -142,13 +142,17 @@ class NightRecorder extends ChangeNotifier {
     }
     _detector?.flush();
     await Future.wait([..._checks]);
-    await _debug?.close();
-    _debug = null;
+    await _closeDebug();
     await WakelockPlus.disable();
     await NightService.stop();
     await _save();
     _notify(force: true);
     return session;
+  }
+
+  Future<void> _closeDebug() async {
+    await _debug?.close();
+    _debug = null;
   }
 
   void _onData(Uint8List data) {
@@ -190,32 +194,30 @@ class NightRecorder extends ChangeNotifier {
     final s = session;
     if (s == null) return;
     final yamnet = _yamnet;
-    if (yamnet == null) {
-      _debug?.addEvent(DebugEvent.checked(e, counted: true));
-      _addSnore(s, e, null);
-      return;
-    }
+    if (yamnet == null) return _decide(s, e, null);
     // Copy the sound now; the ring buffer keeps moving while YAMNet runs.
     final (from, to) = yamnetRange(e.startSec, e.durationSec);
     final audio = _ring!.range(from, to);
     if (audio.isEmpty) return;
-    final minScore = _sensitivity.minSnoringScore;
 
     final check = () async {
       try {
-        final score = await yamnet.snoringScore(audio);
-        final counted = score >= minScore;
-        _debug?.addEvent(
-            DebugEvent.checked(e, counted: counted, yamnetScore: score));
-        if (counted && identical(session, s)) {
-          _addSnore(s, e, score);
-        }
+        _decide(s, e, await yamnet.snoringScore(audio));
       } catch (err) {
         debugPrint('YAMNet check failed: $err');
       }
     }();
     _checks.add(check);
     unawaited(check.whenComplete(() => _checks.remove(check)));
+  }
+
+  /// Counts [e] as a snore unless YAMNet's [score] is too low (null when
+  /// YAMNet isn't available), and logs the result on debug nights.
+  void _decide(SleepSession s, DetectedEvent e, double? score) {
+    final counted = score == null || score >= _sensitivity.minSnoringScore;
+    _debug
+        ?.addEvent(DebugEvent.checked(e, counted: counted, yamnetScore: score));
+    if (counted && identical(session, s)) _addSnore(s, e, score);
   }
 
   void _addSnore(SleepSession s, DetectedEvent e, double? score) {

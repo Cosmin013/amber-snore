@@ -127,12 +127,10 @@ class NightDebugLog {
   // Loudness: [max dB, floor dB] for each bin.
   final _levels = <double>[];
   double _binMax = -200;
-  double _binFloor = -90;
+  late double _binFloor;
   double _binFill = 0;
 
   final _events = <DebugEvent>[];
-
-  String get path => _dir.path;
 
   void addSamples(Int16List samples) {
     if (_failed) return;
@@ -201,20 +199,21 @@ class NightDebugLog {
 /// A saved debug night, for the graph on the night screen.
 class NightDebugData {
   NightDebugData._(
-      this.dir, this.levels, this.events, this.audio, this.audioBytes);
+      this.dir, this._levels, this.events, this.audio, this.audioBytes);
 
   final Directory dir;
 
-  /// [max dB, floor dB] pairs, one per [NightDebugLog.binSec].
-  final Float32List levels;
+  /// [max dB, floor dB] pairs, one per [NightDebugLog.binSec]; read them
+  /// with [maxDb] and [floorDb].
+  final Float32List _levels;
   final List<DebugEvent> events;
 
   /// The night's full recording, if it was saved.
   final File? audio;
 
-  int get bins => levels.length ~/ 2;
-  double maxDb(int i) => levels[i * 2];
-  double floorDb(int i) => levels[i * 2 + 1];
+  int get bins => _levels.length ~/ 2;
+  double maxDb(int i) => _levels[i * 2];
+  double floorDb(int i) => _levels[i * 2 + 1];
   double get durationSec => bins * NightDebugLog.binSec;
 
   /// Size of the recorded audio.
