@@ -27,7 +27,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _store = SessionStore.instance;
-  Sensitivity _sensitivity = Sensitivity.medium;
+  Sensitivity _sensitivity = Sensitivity.standard;
   SleepSession? _latest;
   bool _loaded = false;
 
@@ -376,22 +376,36 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                     fontWeight: FontWeight.w600,
                     color: AmberColors.textMuted)),
             const SizedBox(height: 10),
-            SegmentedButton<Sensitivity>(
-              showSelectedIcon: false,
-              segments: [
-                for (final s in Sensitivity.values)
-                  ButtonSegment(value: s, label: Text(s.label)),
+            // Right is more sensitive: a smaller margin above the room's noise.
+            Slider(
+              min: Sensitivity.minMarginDb,
+              max: Sensitivity.maxMarginDb,
+              divisions:
+                  (Sensitivity.maxMarginDb - Sensitivity.minMarginDb).round(),
+              value: Sensitivity.maxMarginDb +
+                  Sensitivity.minMarginDb -
+                  _value.marginDb,
+              label: '${_value.marginDb.round()} dB',
+              semanticFormatterCallback: (_) =>
+                  '${_value.marginDb.round()} dB above room noise',
+              onChanged: (v) => setState(() => _value = Sensitivity(
+                  Sensitivity.maxMarginDb + Sensitivity.minMarginDb - v)),
+            ),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Less sensitive',
+                    style:
+                        TextStyle(fontSize: 12, color: AmberColors.textMuted)),
+                Text('More sensitive',
+                    style:
+                        TextStyle(fontSize: 12, color: AmberColors.textMuted)),
               ],
-              selected: {_value},
-              onSelectionChanged: (v) => setState(() => _value = v.first),
             ),
             const SizedBox(height: 8),
             Text(
-              switch (_value) {
-                Sensitivity.low => 'Only loud snoring is counted',
-                Sensitivity.medium => 'Works for most bedrooms',
-                Sensitivity.high => 'Catches soft snoring in quiet rooms',
-              },
+              '${_value.description} · sounds must be '
+              '${_value.marginDb.round()} dB above the room’s noise',
               textAlign: TextAlign.center,
               style:
                   const TextStyle(fontSize: 13, color: AmberColors.textMuted),

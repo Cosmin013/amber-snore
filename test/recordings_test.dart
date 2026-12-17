@@ -60,7 +60,7 @@ class Run {
 Run detect(Int16List audio, Sensitivity s) {
   final run = Run();
   final d = SnoreDetector(
-    config: DetectorConfig(sampleRate: sr, thresholdDb: s.thresholdDb),
+    config: DetectorConfig(sampleRate: sr, marginDb: s.marginDb),
     onSnore: run.confirmed.add,
     onRejected: (e, r) => run.rejected.add((e, r)),
     onFrame: (db, floor) => run.aboveFloor.add(db - floor),
@@ -105,7 +105,11 @@ void main() {
       out.writeln('YAMNet hears snoring in ${snoringWin.length}/${ref.length} '
           'windows (score ≥ $refScore)');
 
-      for (final s in Sensitivity.values) {
+      for (final s in const [
+        Sensitivity(14),
+        Sensitivity.standard,
+        Sensitivity(7),
+      ]) {
         final run = detect(audio, s);
         var kept = 0, keptTight = 0;
         final keptEvents = <DetectedEvent>[];
@@ -156,16 +160,17 @@ void main() {
               final peak = f0 < f1
                   ? run.aboveFloor.sublist(f0, f1).reduce(math.max)
                   : 0.0;
-              reason = peak >= s.thresholdDb
+              reason = peak >= s.marginDb
                   ? 'loud enough but no sound detected'
-                  : 'too quiet (< ${s.thresholdDb.toStringAsFixed(0)} dB above room)';
+                  : 'too quiet (< ${s.marginDb.toStringAsFixed(0)} dB above room)';
             }
           }
           why[reason] = (why[reason] ?? 0) + 1;
         }
 
         out
-          ..writeln('-- ${s.label}: rhythm-confirmed ${run.confirmed.length}, '
+          ..writeln(
+              '-- ${s.marginDb.toStringAsFixed(0)} dB margin: rhythm-confirmed ${run.confirmed.length}, '
               'counted $kept (with old tight window: $keptTight)')
           ..writeln(
               '   rejected by rules: ${reasons.entries.map((e) => '${e.key.label} ${e.value}').join(', ')}')
@@ -179,13 +184,13 @@ void main() {
       }
 
       // A few sample sounds the rules found, for eyeballing.
-      final run = detect(audio, Sensitivity.medium);
+      final run = detect(audio, Sensitivity.standard);
       final all = [
         for (final e in run.confirmed) (e, 'confirmed'),
         for (final (e, r) in run.rejected) (e, r.label),
       ]..sort((a, b) => a.$1.startSec.compareTo(b.$1.startSec));
       out.writeln(
-          '   first sounds (medium): ${all.take(12).map((x) => '${t(x.$1.startSec)} '
+          '   first sounds (10 dB margin): ${all.take(12).map((x) => '${t(x.$1.startSec)} '
               '${x.$1.durationSec.toStringAsFixed(1)}s '
               '+${x.$1.loudnessAboveFloor.toStringAsFixed(0)}dB '
               'low${(x.$1.lowBandRatio * 100).round()}% ${x.$2}').join('; ')}');

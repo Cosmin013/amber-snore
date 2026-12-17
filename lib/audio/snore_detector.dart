@@ -8,7 +8,7 @@ class DetectorConfig {
   const DetectorConfig({
     this.sampleRate = 16000,
     this.frameSize = 512,
-    this.thresholdDb = 10,
+    this.marginDb = 10,
     this.lowBandMaxHz = 800,
     this.minLowBandRatio = 0.5,
     this.minEventSec = 0.25,
@@ -20,6 +20,8 @@ class DetectorConfig {
     this.maxIntervalRatio = 2.5,
     this.minRhythmEvents = 3,
     this.calibrationSec = 3.0,
+    this.baselineWindowSec = 60,
+    this.baselinePercentile = 0.1,
   });
 
   final int sampleRate;
@@ -27,8 +29,9 @@ class DetectorConfig {
   /// Samples per analysis frame (power of two). 512 @ 16 kHz = 32 ms.
   final int frameSize;
 
-  /// How many dB above the background noise a frame must be to count as sound.
-  final double thresholdDb;
+  /// How many dB above the background noise (the baseline) a frame must be
+  /// to count as sound: the gate is the baseline plus this margin.
+  final double marginDb;
 
   /// Snoring has most of its energy below this frequency.
   final double lowBandMaxHz;
@@ -59,6 +62,14 @@ class DetectorConfig {
 
   /// Initial period used to measure the room's background noise.
   final double calibrationSec;
+
+  /// The baseline is a low percentile of the last this-many seconds of
+  /// quiet audio.
+  final double baselineWindowSec;
+
+  /// Which percentile (0–1) of those quiet frames is the baseline. Low, so
+  /// brief noises in the quiet stretches barely move it.
+  final double baselinePercentile;
 }
 
 /// Why a sound was not reported as a snore.
@@ -96,8 +107,9 @@ class DetectedEvent {
 /// Streaming snore detector.
 ///
 /// Feed it PCM samples with [addSamples]. It:
-///  1. measures the background noise level (adaptive noise floor),
-///  2. finds sounds that rise [DetectorConfig.thresholdDb] above it,
+///  1. measures the background noise level (the baseline): a low percentile
+///     of the last minute of quiet audio, so snoring doesn't raise it,
+///  2. finds sounds that rise [DetectorConfig.marginDb] above it (the gate),
 ///  3. keeps those that are snore-length and mostly low-frequency,
 ///  4. reports them via [onSnore] once several repeat with a breathing rhythm.
 class SnoreDetector {
@@ -127,7 +139,12 @@ class SnoreDetector {
   final Float64List _spectrum;
   int _frameFill = 0;
   int _framesProcessed = 0;
-  final List<double> _calibration = [];
+  late final _baseline = _RollingPercentile(
+    capacity: math.max(1, (config.baselineWindowSec / frameSec).round()),
+    percentile: config.baselinePercentile,
+  );
+  late final int _calibrationFrames =
+      math.max(1, (config.calibrationSec / frameSec).round());
   double? _floorDb;
 
   int? _evStartFrame;
@@ -144,8 +161,15 @@ class SnoreDetector {
   /// Seconds of audio analysed so far.
   double get elapsedSec => _framesProcessed * frameSec;
 
-  /// Background noise level in dBFS, or null while still calibrating.
+  /// Background noise level (the baseline) in dBFS, or null while still
+  /// calibrating.
   double? get noiseFloorDb => _floorDb;
+
+  /// Level a frame must exceed to count as sound, or null while calibrating.
+  double? get gateDb {
+    final floor = _floorDb;
+    return floor == null ? null : floor + config.marginDb;
+  }
 
   void addSamples(Int16List samples) {
     for (final s in samples) {
@@ -176,26 +200,29 @@ class SnoreDetector {
     final db = math.max(-100.0, 20 * math.log(rms + 1e-10) / math.ln10);
 
     if (_floorDb == null) {
-      _calibration.add(db);
-      if (_calibration.length * frameSec >= config.calibrationSec) {
-        final sorted = [..._calibration]..sort();
-        _floorDb = math.max(-90.0, sorted[sorted.length ~/ 2]);
-        _calibration.clear();
-      }
+      // Nothing is known about the room yet, so every frame counts; the low
+      // percentile keeps a sound during calibration from skewing it.
+      _baseline.add(db);
+      if (_baseline.length >= _calibrationFrames) _updateFloor();
       onFrame?.call(db, _floorDb ?? db);
       return;
     }
 
     final floor = _floorDb!;
-    final active = db > floor + config.thresholdDb;
+    final active = db > floor + config.marginDb;
 
-    // Track the background: drop quickly, rise slowly (very slowly during sounds).
-    if (db < floor) {
-      _floorDb = floor + 0.05 * (db - floor);
-    } else {
-      _floorDb = floor + (active ? 0.0002 : 0.003) * (db - floor);
+    // Only quiet audio updates the baseline, so snoring doesn't raise it:
+    // frames below the gate outside any sound (including its hangover).
+    // A sound too long to be a snore is the room getting louder (a fan, rain),
+    // so it is let in too; once it fills enough of the window the baseline
+    // follows it.
+    final quiet = !active && _evStartFrame == null;
+    final sustained = _evStartFrame != null &&
+        (idx - _evStartFrame!) * frameSec > config.maxEventSec;
+    if (quiet || sustained) {
+      _baseline.add(db);
+      _updateFloor();
     }
-    _floorDb = math.max(-90.0, _floorDb!);
     onFrame?.call(db, _floorDb!);
 
     if (active) {
@@ -214,6 +241,8 @@ class SnoreDetector {
       _finishEvent();
     }
   }
+
+  void _updateFloor() => _floorDb = math.max(-90.0, _baseline.value);
 
   void _accumulateSpectrum() {
     _fft.powerSpectrum(_frame, _spectrum);
@@ -316,5 +345,51 @@ class SnoreDetector {
     }
     // Keep enough history so the next rhythmic sound confirms immediately.
     _chain.removeRange(0, _chain.length - (need - 1));
+  }
+}
+
+/// A percentile of the last [capacity] values added.
+///
+/// Keeps the window both in arrival order (to drop the oldest) and sorted
+/// (to read the percentile directly).
+class _RollingPercentile {
+  _RollingPercentile({required this.capacity, required this.percentile})
+      : _ring = Float64List(capacity);
+
+  final int capacity;
+  final double percentile;
+  final Float64List _ring;
+  final List<double> _sorted = [];
+  int _next = 0;
+
+  int get length => _sorted.length;
+
+  /// The percentile of the current window. Only valid once a value was added.
+  double get value {
+    final i = (percentile * (_sorted.length - 1)).round();
+    return _sorted[i.clamp(0, _sorted.length - 1)];
+  }
+
+  void add(double v) {
+    if (_sorted.length == capacity) {
+      _sorted.removeAt(_indexOf(_ring[_next]));
+    }
+    _ring[_next] = v;
+    _next = (_next + 1) % capacity;
+    _sorted.insert(_indexOf(v), v);
+  }
+
+  /// First index in [_sorted] whose value is not less than [v].
+  int _indexOf(double v) {
+    var lo = 0, hi = _sorted.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_sorted[mid] < v) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
   }
 }

@@ -103,6 +103,45 @@ void main() {
     expect(loud, greaterThanOrEqualTo(8));
   });
 
+  group('baseline', () {
+    /// Background level after feeding [audio], in dBFS.
+    double floorAfter(Int16List audio) {
+      final d = SnoreDetector();
+      d.addSamples(audio);
+      return d.noiseFloorDb!;
+    }
+
+    test('is not raised by minutes of snoring', () {
+      final quiet = floorAfter(synth(180, (_) => 0));
+      final snoring = floorAfter(
+          synth(180, (t) => inBurst(t, 5, 4, 1.2) ? snoreTone(t) : 0));
+      expect(snoring, closeTo(quiet, 1));
+    });
+
+    test('follows the room getting louder, then quieter', () {
+      // Steady noise about 20 dB above the synth's hiss, e.g. a fan.
+      final rng = Random(7);
+      double fan(double t) => (rng.nextDouble() * 2 - 1) * 0.03;
+
+      final quiet = floorAfter(synth(60, (_) => 0));
+      final loud = floorAfter(synth(90, fan));
+      expect(loud - quiet, greaterThan(15));
+
+      final up = floorAfter(synth(150, (t) => t > 30 ? fan(t) : 0));
+      expect(up, closeTo(loud, 2));
+
+      final down = floorAfter(synth(150, (t) => t < 60 ? fan(t) : 0));
+      expect(down, closeTo(quiet, 2));
+    });
+
+    test('gate is the baseline plus the margin', () {
+      final d = SnoreDetector(config: const DetectorConfig(marginDb: 8));
+      expect(d.gateDb, isNull);
+      d.addSamples(synth(5, (_) => 0));
+      expect(d.gateDb, d.noiseFloorDb! + 8);
+    });
+  });
+
   test('says why sounds were rejected', () {
     final reasons = <RejectReason>{};
     final d = SnoreDetector(onRejected: (_, r) => reasons.add(r));

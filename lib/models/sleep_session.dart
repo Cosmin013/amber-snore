@@ -1,19 +1,45 @@
 import 'dart:math' as math;
 
-/// How easily sounds count as snoring.
-enum Sensitivity {
-  low('Low', 14, 0.3),
-  medium('Medium', 10, 0.2),
-  high('High', 7, 0.1);
+/// How easily sounds count as snoring: the margin (in dB) a sound must rise
+/// above the room's background noise. A smaller margin is more sensitive.
+class Sensitivity {
+  const Sensitivity(this.marginDb);
 
-  const Sensitivity(this.label, this.thresholdDb, this.minSnoringScore);
-  final String label;
+  static const minMarginDb = 4.0;
+  static const maxMarginDb = 16.0;
+  static const standard = Sensitivity(10);
+
+  /// The margins of the old Low / Medium / High presets, for nights saved
+  /// before the margin itself was.
+  static Sensitivity fromPresetName(String? name) => switch (name) {
+        'low' => const Sensitivity(14),
+        'high' => const Sensitivity(7),
+        _ => standard,
+      };
 
   /// dB above background noise a sound needs to reach.
-  final double thresholdDb;
+  final double marginDb;
 
   /// Lowest YAMNet "Snoring" score (0–1) for a sound to count as a snore.
-  final double minSnoringScore;
+  /// Stricter as the margin grows, matching the old presets at 7, 10 and
+  /// 14 dB (0.1, 0.2, 0.3).
+  double get minSnoringScore =>
+      (marginDb <= 10 ? 0.2 + (marginDb - 10) / 30 : 0.2 + (marginDb - 10) / 40)
+          .clamp(0.05, 0.35);
+
+  /// What this margin means for the user.
+  String get description => marginDb >= 13
+      ? 'Only loud snoring is counted'
+      : marginDb <= 8
+          ? 'Catches soft snoring in quiet rooms'
+          : 'Works for most bedrooms';
+
+  @override
+  bool operator ==(Object other) =>
+      other is Sensitivity && other.marginDb == marginDb;
+
+  @override
+  int get hashCode => marginDb.hashCode;
 }
 
 /// One detected snore sound.
@@ -96,7 +122,7 @@ class SleepSession {
     required this.id,
     required this.start,
     required this.end,
-    required this.sensitivity,
+    required this.marginDb,
     List<SnoreEvent>? events,
     List<SnoreClip>? clips,
   })  : events = events ?? [],
@@ -105,7 +131,9 @@ class SleepSession {
   final String id;
   final DateTime start;
   DateTime end;
-  final String sensitivity;
+
+  /// The night's sensitivity: dB above the room's noise a sound had to reach.
+  final double marginDb;
   final List<SnoreEvent> events;
   final List<SnoreClip> clips;
 
@@ -204,7 +232,7 @@ class SleepSession {
         'id': id,
         'start': start.toIso8601String(),
         'end': end.toIso8601String(),
-        'sensitivity': sensitivity,
+        'marginDb': marginDb,
         'events': events.map((e) => e.toJson()).toList(),
         'clips': clips.map((c) => c.toJson()).toList(),
       };
@@ -213,7 +241,8 @@ class SleepSession {
         id: j['id'] as String,
         start: DateTime.parse(j['start'] as String),
         end: DateTime.parse(j['end'] as String),
-        sensitivity: j['sensitivity'] as String? ?? 'medium',
+        marginDb: (j['marginDb'] as num?)?.toDouble() ??
+            Sensitivity.fromPresetName(j['sensitivity'] as String?).marginDb,
         events: (j['events'] as List? ?? [])
             .map((e) => SnoreEvent.fromJson(e as Map<String, dynamic>))
             .toList(),

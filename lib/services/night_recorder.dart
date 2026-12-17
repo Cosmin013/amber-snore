@@ -78,12 +78,13 @@ class NightRecorder extends ChangeNotifier {
   Future<void>? _restartRun;
   MicWatchdog? _watchdog;
   Timer? _watchdogTimer;
-  Sensitivity _sensitivity = Sensitivity.medium;
+  Sensitivity _sensitivity = Sensitivity.standard;
   final Set<Future<void>> _checks = {};
   int? _pendingByte;
   bool _disposed = false;
   DateTime _lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
   double? _lastClipSec;
+  bool _baselineLogged = false;
 
   SleepSession? session;
   double levelDb = -90;
@@ -109,18 +110,21 @@ class NightRecorder extends ChangeNotifier {
       id: now.millisecondsSinceEpoch.toString(),
       start: now,
       end: now,
-      sensitivity: sensitivity.name,
+      marginDb: sensitivity.marginDb,
     );
     session = s;
     final log = _log = RecordingLog(await _store.recordingLog(s.id));
-    log.add('Night started (sensitivity ${sensitivity.name}'
+    log.add('Night started (gate margin '
+        '${sensitivity.marginDb.toStringAsFixed(0)} dB, YAMNet min score '
+        '${sensitivity.minSnoringScore.toStringAsFixed(2)}'
         '${DebugMode.enabled.value ? ', debug mode' : ''})');
     _lastClipSec = null;
+    _baselineLogged = false;
     _ring = _RingBuffer(sampleRate * bufferSeconds);
     _detector = SnoreDetector(
       config: DetectorConfig(
         sampleRate: sampleRate,
-        thresholdDb: sensitivity.thresholdDb,
+        marginDb: sensitivity.marginDb,
       ),
       onSnore: _onSnore,
       onFrame: _onFrame,
@@ -176,6 +180,7 @@ class NightRecorder extends ChangeNotifier {
     _autosave = Timer.periodic(const Duration(minutes: 1), (_) {
       _save();
       _debug?.flush();
+      _logLevels();
     });
     _notify(force: true);
     return true;
@@ -351,8 +356,26 @@ class NightRecorder extends ChangeNotifier {
     return out;
   }
 
+  /// On debug nights, logs the background noise baseline and the gate
+  /// sounds must exceed, for tuning.
+  void _logLevels() {
+    final d = _detector;
+    if (_debug == null || d == null) return;
+    final baseline = d.noiseFloorDb, gate = d.gateDb;
+    _log?.add(baseline == null || gate == null
+        ? 'Baseline: still calibrating'
+        : 'Baseline ${baseline.toStringAsFixed(1)} dB, '
+            'gate ${gate.toStringAsFixed(1)} dB '
+            '(now ${levelDb.toStringAsFixed(1)} dB)');
+  }
+
   void _onFrame(double db, double floor) {
     _debug?.addFrame(db, floor, _detector!.frameSec);
+    // First baseline: log it right away rather than at the next minute.
+    if (!_baselineLogged && _detector!.noiseFloorDb != null) {
+      _baselineLogged = true;
+      _logLevels();
+    }
     levelDb = db;
     floorDb = floor;
     _notify();

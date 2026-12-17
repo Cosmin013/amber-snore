@@ -9,7 +9,7 @@ void main() {
         id: '1',
         start: start,
         end: start.add(const Duration(hours: 2, minutes: 40)),
-        sensitivity: 'medium',
+        marginDb: 10,
         events: events,
         clips: clips,
       );
@@ -40,5 +40,21 @@ void main() {
     expect(s.clipLevel(loud), ClipLevel.loud);
     expect(s.clipsByLoudness(), [loud, quiet]);
     expect(s.loudestEvent!.offsetSec, 2000);
+  });
+
+  test('keeps the margin, and reads nights saved with a preset', () {
+    final s = night([]);
+    expect(SleepSession.fromJson(s.toJson()).marginDb, 10);
+
+    final old = s.toJson()
+      ..remove('marginDb')
+      ..['sensitivity'] = 'low';
+    expect(SleepSession.fromJson(old).marginDb, 14);
+  });
+
+  test('sensitivity keeps the old presets\' YAMNet scores', () {
+    expect(const Sensitivity(7).minSnoringScore, closeTo(0.1, 1e-9));
+    expect(Sensitivity.standard.minSnoringScore, closeTo(0.2, 1e-9));
+    expect(const Sensitivity(14).minSnoringScore, closeTo(0.3, 1e-9));
   });
 }

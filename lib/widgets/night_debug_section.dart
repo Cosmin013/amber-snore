@@ -111,10 +111,7 @@ class _NightDebugSectionState extends State<NightDebugSection> {
   @override
   Widget build(BuildContext context) {
     final d = widget.data;
-    final threshold = Sensitivity.values
-        .firstWhere((s) => s.name == widget.session.sensitivity,
-            orElse: () => Sensitivity.medium)
-        .thresholdDb;
+    final threshold = widget.session.marginDb;
     final counts = d.countsByLabel;
     final mb = d.audioBytes / (1024 * 1024);
 
