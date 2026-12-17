@@ -36,7 +36,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   @override
   void initState() {
     super.initState();
-    NightDebugData.load(widget.session.id).then((d) {
+    _store.debugDir(widget.session.id).then(NightDebugData.load).then((d) {
       if (mounted && d != null) setState(() => _debug = d);
     });
     // Clip deletions change the session in place.

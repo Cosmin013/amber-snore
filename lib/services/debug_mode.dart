@@ -30,14 +30,4 @@ abstract final class DebugMode {
       await f.delete();
     }
   }
-
-  /// Folder for one night's debug data. On Android it's in the app's
-  /// external files folder, so it can be copied off with
-  /// `adb pull /sdcard/Android/data/<app id>/files/debug`.
-  static Future<Directory> nightDir(String sessionId) async {
-    Directory? base;
-    if (Platform.isAndroid) base = await getExternalStorageDirectory();
-    base ??= await getApplicationDocumentsDirectory();
-    return Directory('${base.path}/debug/$sessionId');
-  }
 }

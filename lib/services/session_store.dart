@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/sleep_session.dart';
-import 'night_debug_log.dart';
 
 /// Saves nights and snore clips in the app's private storage on the device.
 /// Nothing is uploaded anywhere.
@@ -29,6 +28,16 @@ class SessionStore {
 
   Future<String> clipPath(SnoreClip clip) async =>
       '${(await clipsDir()).path}/${clip.fileName}';
+
+  /// Folder for a debug night's full recording and logs (not created here).
+  /// On Android it is in the app's external files folder, so it can be
+  /// copied off with `adb pull /sdcard/Android/data/<app id>/files/debug`.
+  Future<Directory> debugDir(String sessionId) async {
+    Directory? base;
+    if (Platform.isAndroid) base = await getExternalStorageDirectory();
+    base ??= _root ??= await getApplicationDocumentsDirectory();
+    return Directory('${base.path}/debug/$sessionId');
+  }
 
   Future<List<SleepSession>> loadAll() async {
     final d = await _dir('sessions');
@@ -87,7 +96,8 @@ class SessionStore {
       final f = File(await clipPath(clip));
       if (await f.exists()) await f.delete();
     }
-    await NightDebugData.delete(s.id);
+    final debug = await debugDir(s.id);
+    if (await debug.exists()) await debug.delete(recursive: true);
     changes.value++;
   }
 }

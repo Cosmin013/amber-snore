@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 
 import '../audio/snore_detector.dart';
 import '../audio/wav_file_writer.dart';
-import 'debug_mode.dart';
 
 /// What happened to a sound the detector noticed.
 enum DebugOutcome {
@@ -92,9 +91,9 @@ class NightDebugLog {
   /// Resolution of the loudness log.
   static const binSec = 1.0;
 
-  static Future<NightDebugLog?> open(String sessionId, int sampleRate) async {
+  /// Starts a log in [dir] (see `SessionStore.debugDir`).
+  static Future<NightDebugLog?> open(Directory dir, int sampleRate) async {
     try {
-      final dir = await DebugMode.nightDir(sessionId);
       await dir.create(recursive: true);
       return NightDebugLog._(dir, sampleRate);
     } catch (e) {
@@ -223,10 +222,9 @@ class NightDebugData {
     return (audioFiles[part], Duration(milliseconds: ms));
   }
 
-  /// Loads a night's debug data, or null if it was not a debug night.
-  static Future<NightDebugData?> load(String sessionId) async {
+  /// Loads the debug data in [dir], or null if it was not a debug night.
+  static Future<NightDebugData?> load(Directory dir) async {
     try {
-      final dir = await DebugMode.nightDir(sessionId);
       final levelsFile = File('${dir.path}/$_levelsFile');
       if (!await levelsFile.exists()) return null;
       final bytes = await levelsFile.readAsBytes();
@@ -251,13 +249,5 @@ class NightDebugData {
       debugPrint('Could not read debug data: $e');
       return null;
     }
-  }
-
-  /// Removes a night's debug data, if any.
-  static Future<void> delete(String sessionId) async {
-    try {
-      final dir = await DebugMode.nightDir(sessionId);
-      if (await dir.exists()) await dir.delete(recursive: true);
-    } catch (_) {}
   }
 }

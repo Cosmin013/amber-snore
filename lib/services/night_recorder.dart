@@ -92,7 +92,7 @@ class NightRecorder extends ChangeNotifier {
           _debug?.addEvent(DebugEvent.from(e, DebugOutcome.fromReject(r))),
     );
     _debug = DebugMode.enabled.value
-        ? await NightDebugLog.open(s.id, sampleRate)
+        ? await NightDebugLog.open(await _store.debugDir(s.id), sampleRate)
         : null;
 
     // Keeps the microphone (and CPU) running with the screen locked.

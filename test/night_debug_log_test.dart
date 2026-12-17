@@ -1,0 +1,58 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:snoring_app/audio/snore_detector.dart';
+import 'package:snoring_app/services/night_debug_log.dart';
+
+void main() {
+  late Directory dir;
+  setUp(() async => dir = await Directory.systemTemp.createTemp('debug_log'));
+  tearDown(() => dir.delete(recursive: true));
+
+  const rate = 16000;
+  const frameSec = 512 / rate;
+
+  DetectedEvent sound(double at) => DetectedEvent(
+        startSec: at,
+        durationSec: 0.8,
+        peakDb: -30,
+        floorDb: -60,
+        lowBandRatio: 0.9,
+      );
+
+  test('a closed log loads back with its audio, loudness and sounds', () async {
+    final log = (await NightDebugLog.open(dir, rate))!;
+    // 3.5 s of audio in uneven chunks, as the microphone delivers it.
+    for (final n in [5000, 20000, 31000]) {
+      log.addSamples(Int16List(n));
+    }
+    // 3.5 s of frames: loud in the second second.
+    for (var i = 0; i * frameSec < 3.5; i++) {
+      final t = i * frameSec;
+      log.addFrame(t >= 1 && t < 2 ? -20 : -50, -55, frameSec);
+    }
+    log
+      ..addEvent(DebugEvent.from(sound(2.5), DebugOutcome.noRhythm))
+      ..addEvent(DebugEvent.from(sound(1.2), DebugOutcome.counted,
+          yamnetScore: 0.734));
+    await log.close();
+
+    final data = (await NightDebugData.load(dir))!;
+    expect(data.bins, 3, reason: 'only whole seconds are logged');
+    expect([for (var i = 0; i < 3; i++) data.maxDb(i)], [-50, -20, -50]);
+    expect(data.floorDb(1), -55);
+
+    expect([for (final e in data.events) e.startSec], [1.2, 2.5],
+        reason: 'sorted by time');
+    expect(data.events.first.outcome, DebugOutcome.counted);
+    expect(data.events.first.yamnetScore, 0.734);
+    expect(data.events.last.aboveFloorDb, 30);
+
+    expect(await data.audioFiles.single.length(), 44 + 56000 * 2);
+  });
+
+  test('a folder without a log is not a debug night', () async {
+    expect(await NightDebugData.load(dir), isNull);
+  });
+}
