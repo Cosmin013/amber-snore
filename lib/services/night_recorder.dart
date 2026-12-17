@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:record/record.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -15,6 +16,7 @@ import '../models/sleep_session.dart';
 import 'debug_mode.dart';
 import 'night_debug_log.dart';
 import 'night_service.dart';
+import 'recording_audio_session.dart';
 import 'recording_log.dart';
 import 'session_store.dart';
 
@@ -36,6 +38,25 @@ class NightRecorder extends ChangeNotifier {
   /// rhythm run when the detector confirms it (up to ~30 s later).
   static const bufferSeconds = 45;
 
+  static const _recordConfig = RecordConfig(
+    encoder: AudioEncoder.pcm16bits,
+    sampleRate: sampleRate,
+    numChannels: 1,
+    // Processing meant for voice calls can filter out snoring.
+    autoGain: false,
+    echoCancel: false,
+    noiseSuppress: false,
+    // The plugin's own handling requests audio focus (pausing other apps'
+    // audio) and pauses the recording for good the first time focus is
+    // lost. Interruptions are handled here instead.
+    audioInterruption: AudioInterruptionMode.none,
+    androidConfig: AndroidRecordConfig(
+      // Don't switch the microphone to a Bluetooth headset's call link
+      // (SCO) when one connects; snoring is recorded from the phone.
+      manageBluetooth: false,
+    ),
+  );
+
   final SessionStore _store;
   final AudioRecorder _rec = AudioRecorder();
 
@@ -46,6 +67,7 @@ class NightRecorder extends ChangeNotifier {
   YamnetClassifier? _yamnet;
   NightDebugLog? _debug;
   RecordingLog? _log;
+  AudioSession? _audioSession;
   Sensitivity _sensitivity = Sensitivity.medium;
   final Set<Future<void>> _checks = {};
   int? _pendingByte;
@@ -100,22 +122,23 @@ class NightRecorder extends ChangeNotifier {
           await NightDebugLog.open(await _store.debugDir(s.id), sampleRate);
     }
 
+    try {
+      _audioSession = await RecordingAudioSession.begin();
+      // On iOS the session above is used instead of the plugin's own.
+      await _rec.ios?.manageAudioSession(false);
+    } catch (e) {
+      log.add('Audio session setup failed: $e');
+    }
+
     // Keeps the microphone (and CPU) running with the screen locked.
     await NightService.start();
     final Stream<Uint8List> stream;
     try {
-      stream = await _rec.startStream(const RecordConfig(
-        encoder: AudioEncoder.pcm16bits,
-        sampleRate: sampleRate,
-        numChannels: 1,
-        // Processing meant for voice calls can filter out snoring.
-        autoGain: false,
-        echoCancel: false,
-        noiseSuppress: false,
-      ));
+      stream = await _rec.startStream(_recordConfig);
     } catch (e) {
       log.add('Microphone failed to start: $e');
       await NightService.stop();
+      await _endAudioSession();
       await _closeDebug();
       await _closeLog();
       rethrow;
@@ -147,6 +170,7 @@ class NightRecorder extends ChangeNotifier {
     } catch (e) {
       _log?.add('Recorder stop failed: $e');
     }
+    await _endAudioSession();
     _detector?.flush();
     await Future.wait([..._checks]);
     await _closeDebug();
@@ -163,6 +187,17 @@ class NightRecorder extends ChangeNotifier {
   Future<void> _closeDebug() async {
     await _debug?.close();
     _debug = null;
+  }
+
+  Future<void> _endAudioSession() async {
+    final session = _audioSession;
+    _audioSession = null;
+    if (session == null) return;
+    try {
+      await RecordingAudioSession.end(session);
+    } catch (e) {
+      _log?.add('Audio session release failed: $e');
+    }
   }
 
   Future<void> _closeLog() async {
