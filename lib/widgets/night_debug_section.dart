@@ -119,9 +119,11 @@ class _NightDebugSectionState extends State<NightDebugSection> {
         .firstWhere((s) => s.name == widget.session.sensitivity,
             orElse: () => Sensitivity.medium)
         .thresholdDb;
-    final counts = <DebugOutcome, int>{};
-    for (final e in d.events) {
-      counts[e.outcome] = (counts[e.outcome] ?? 0) + 1;
+    // Counted first, then YAMNet, then each rule in the detector's order.
+    int kind(DebugEvent e) => e.outcome.index * 100 + (e.reason?.index ?? 0);
+    final counts = <String, int>{};
+    for (final e in [...d.events]..sort((a, b) => kind(a) - kind(b))) {
+      counts[e.label] = (counts[e.label] ?? 0) + 1;
     }
     final mb = d.audioBytes / (1024 * 1024);
 
@@ -216,8 +218,8 @@ class _NightDebugSectionState extends State<NightDebugSection> {
             const SizedBox(height: 12),
             Text(
               [
-                for (final o in DebugOutcome.values)
-                  if (counts[o] != null) '${o.label}: ${counts[o]}',
+                for (final MapEntry(:key, :value) in counts.entries)
+                  '$key: $value',
               ].join(' · '),
               style: const TextStyle(
                   fontSize: 12, height: 1.5, color: AmberColors.textSoft),
@@ -395,7 +397,7 @@ class _LoudnessPainter extends CustomPainter {
           canvas.drawCircle(Offset(ex, 8), 3.5, counted);
         case DebugOutcome.yamnetRejected:
           canvas.drawCircle(Offset(ex, 8), 3.2, yamnetNo);
-        default:
+        case DebugOutcome.rulesRejected:
           canvas.drawRect(Rect.fromLTWH(ex - 0.75, 4, 1.5, 8), rejected);
       }
       // Event extent on the zoomed-in views.

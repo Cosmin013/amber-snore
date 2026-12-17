@@ -12,37 +12,40 @@ import '../audio/wav_file_writer.dart';
 enum DebugOutcome {
   counted('Counted as a snore'),
   yamnetRejected('YAMNet: not snoring'),
-  tooShort('Too short'),
-  tooLong('Too long'),
-  notLowPitched('Not low-pitched'),
-  noRhythm('No breathing rhythm'),
-  sameBreath('Same breath');
+
+  /// Turned down by the detector's rules; see [DebugEvent.reason].
+  rulesRejected('Rules: not snoring');
 
   const DebugOutcome(this.label);
   final String label;
-
-  static DebugOutcome fromReject(RejectReason r) => switch (r) {
-        RejectReason.tooShort => tooShort,
-        RejectReason.tooLong => tooLong,
-        RejectReason.notLowPitched => notLowPitched,
-        RejectReason.noRhythm => noRhythm,
-        RejectReason.sameBreath => sameBreath,
-      };
 }
 
 /// One sound in the debug log.
 class DebugEvent {
-  DebugEvent({
+  DebugEvent._({
     required this.startSec,
     required this.durationSec,
     required this.aboveFloorDb,
     required this.lowBandRatio,
     required this.outcome,
+    this.reason,
     this.yamnetScore,
   });
 
-  DebugEvent.from(DetectedEvent e, this.outcome, {this.yamnetScore})
-      : startSec = e.startSec,
+  /// A sound YAMNet checked ([yamnetScore]), or one counted without it.
+  DebugEvent.checked(DetectedEvent e, {required bool counted, this.yamnetScore})
+      : reason = null,
+        outcome = counted ? DebugOutcome.counted : DebugOutcome.yamnetRejected,
+        startSec = e.startSec,
+        durationSec = e.durationSec,
+        aboveFloorDb = e.loudnessAboveFloor,
+        lowBandRatio = e.lowBandRatio;
+
+  /// A sound the detector's rules turned down.
+  DebugEvent.rejected(DetectedEvent e, RejectReason this.reason)
+      : outcome = DebugOutcome.rulesRejected,
+        yamnetScore = null,
+        startSec = e.startSec,
         durationSec = e.durationSec,
         aboveFloorDb = e.loudnessAboveFloor,
         lowBandRatio = e.lowBandRatio;
@@ -52,26 +55,43 @@ class DebugEvent {
   final double aboveFloorDb;
   final double lowBandRatio;
   final DebugOutcome outcome;
+
+  /// Set exactly when [outcome] is [DebugOutcome.rulesRejected].
+  final RejectReason? reason;
   final double? yamnetScore;
 
+  String get label =>
+      reason == null ? outcome.label : 'Rules: ${reason!.label}';
+
+  // 'out' is 'counted', 'yamnetRejected' or the rejecting rule's name.
   Map<String, dynamic> toJson() => {
         't': double.parse(startSec.toStringAsFixed(2)),
         'd': double.parse(durationSec.toStringAsFixed(2)),
         'db': double.parse(aboveFloorDb.toStringAsFixed(1)),
         'low': double.parse(lowBandRatio.toStringAsFixed(2)),
-        'out': outcome.name,
+        'out': reason?.name ?? outcome.name,
         if (yamnetScore != null)
           'y': double.parse(yamnetScore!.toStringAsFixed(3)),
       };
 
-  factory DebugEvent.fromJson(Map<String, dynamic> j) => DebugEvent(
-        startSec: (j['t'] as num).toDouble(),
-        durationSec: (j['d'] as num).toDouble(),
-        aboveFloorDb: (j['db'] as num).toDouble(),
-        lowBandRatio: (j['low'] as num).toDouble(),
-        outcome: DebugOutcome.values.byName(j['out'] as String),
-        yamnetScore: (j['y'] as num?)?.toDouble(),
-      );
+  factory DebugEvent.fromJson(Map<String, dynamic> j) {
+    final out = j['out'] as String;
+    final reason = out == DebugOutcome.counted.name ||
+            out == DebugOutcome.yamnetRejected.name
+        ? null
+        : RejectReason.values.byName(out);
+    return DebugEvent._(
+      startSec: (j['t'] as num).toDouble(),
+      durationSec: (j['d'] as num).toDouble(),
+      aboveFloorDb: (j['db'] as num).toDouble(),
+      lowBandRatio: (j['low'] as num).toDouble(),
+      outcome: reason == null
+          ? DebugOutcome.values.byName(out)
+          : DebugOutcome.rulesRejected,
+      reason: reason,
+      yamnetScore: (j['y'] as num?)?.toDouble(),
+    );
+  }
 }
 
 const _levelsFile = 'levels.f32';

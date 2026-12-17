@@ -33,9 +33,9 @@ void main() {
       log.addFrame(t >= 1 && t < 2 ? -20 : -50, -55, frameSec);
     }
     log
-      ..addEvent(DebugEvent.from(sound(2.5), DebugOutcome.noRhythm))
-      ..addEvent(DebugEvent.from(sound(1.2), DebugOutcome.counted,
-          yamnetScore: 0.734));
+      ..addEvent(DebugEvent.rejected(sound(2.5), RejectReason.noRhythm))
+      ..addEvent(
+          DebugEvent.checked(sound(1.2), counted: true, yamnetScore: 0.734));
     await log.close();
 
     final data = (await NightDebugData.load(dir))!;
@@ -47,6 +47,9 @@ void main() {
         reason: 'sorted by time');
     expect(data.events.first.outcome, DebugOutcome.counted);
     expect(data.events.first.yamnetScore, 0.734);
+    expect(data.events.first.reason, isNull);
+    expect(data.events.last.outcome, DebugOutcome.rulesRejected);
+    expect(data.events.last.reason, RejectReason.noRhythm);
     expect(data.events.last.aboveFloorDb, 30);
 
     expect(await data.audio!.length(), 44 + 56000 * 2);

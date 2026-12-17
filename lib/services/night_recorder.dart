@@ -88,8 +88,7 @@ class NightRecorder extends ChangeNotifier {
       ),
       onSnore: _onSnore,
       onFrame: _onFrame,
-      onRejected: (e, r) =>
-          _debug?.addEvent(DebugEvent.from(e, DebugOutcome.fromReject(r))),
+      onRejected: (e, r) => _debug?.addEvent(DebugEvent.rejected(e, r)),
     );
     _debug = DebugMode.enabled.value
         ? await NightDebugLog.open(await _store.debugDir(s.id), sampleRate)
@@ -192,7 +191,7 @@ class NightRecorder extends ChangeNotifier {
     if (s == null) return;
     final yamnet = _yamnet;
     if (yamnet == null) {
-      _debug?.addEvent(DebugEvent.from(e, DebugOutcome.counted));
+      _debug?.addEvent(DebugEvent.checked(e, counted: true));
       _addSnore(s, e, null);
       return;
     }
@@ -206,9 +205,8 @@ class NightRecorder extends ChangeNotifier {
       try {
         final score = await yamnet.snoringScore(audio);
         final counted = score >= minScore;
-        _debug?.addEvent(DebugEvent.from(
-            e, counted ? DebugOutcome.counted : DebugOutcome.yamnetRejected,
-            yamnetScore: score));
+        _debug?.addEvent(
+            DebugEvent.checked(e, counted: counted, yamnetScore: score));
         if (counted && identical(session, s)) {
           _addSnore(s, e, score);
         }
