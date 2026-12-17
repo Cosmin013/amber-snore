@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/sleep_session.dart';
 import '../services/clip_player.dart';
+import '../services/debug_mode.dart';
 import '../services/night_debug_log.dart';
+import '../services/recording_log.dart';
 import '../services/session_store.dart';
 import '../theme.dart';
 import '../util/format.dart';
@@ -10,6 +12,7 @@ import '../widgets/amber_background.dart';
 import '../widgets/clip_tile.dart';
 import '../widgets/confirm_delete.dart';
 import '../widgets/night_debug_section.dart';
+import '../widgets/recording_log_card.dart';
 import '../widgets/snore_timeline.dart';
 
 /// Night recap: one night's stats, its chart and its saved clips.
@@ -33,14 +36,26 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   /// Full-night recording and loudness log, for nights recorded in debug mode.
   NightDebugData? _debug;
 
+  /// The night's recording log, shown in debug mode.
+  ({List<String> lines, String path})? _log;
+
   @override
   void initState() {
     super.initState();
     _store.debugDir(widget.session.id).then(NightDebugData.load).then((d) {
       if (mounted && d != null) setState(() => _debug = d);
     });
+    if (DebugMode.enabled.value) _loadLog();
     // Clip deletions change the session in place.
     _store.changes.addListener(_refresh);
+  }
+
+  Future<void> _loadLog() async {
+    final file = await _store.recordingLog(widget.session.id);
+    final lines = await RecordingLog.read(file);
+    if (mounted && lines.isNotEmpty) {
+      setState(() => _log = (lines: lines, path: file.path));
+    }
   }
 
   void _refresh() {
@@ -189,6 +204,10 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                   if (_debug case final debug?) ...[
                     const SizedBox(height: 12),
                     NightDebugSection(session: s, data: debug, player: _player),
+                  ],
+                  if (_log case final log?) ...[
+                    const SizedBox(height: 12),
+                    RecordingLogCard(lines: log.lines, path: log.path),
                   ],
                   const SizedBox(height: 24),
                   Row(

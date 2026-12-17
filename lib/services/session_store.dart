@@ -29,15 +29,23 @@ class SessionStore {
   Future<String> clipPath(SnoreClip clip) async =>
       '${(await clipsDir()).path}/${clip.fileName}';
 
-  /// Folder for a debug night's full recording and logs (not created here).
-  /// On Android it is in the app's external files folder, so it can be
-  /// copied off with `adb pull /sdcard/Android/data/<app id>/files/debug`.
-  Future<Directory> debugDir(String sessionId) async {
+  /// Base folder for files meant to be copied off the phone for checking.
+  /// On Android it is the app's external files folder, so it can be read
+  /// with `adb pull /sdcard/Android/data/<app id>/files/...`.
+  Future<Directory> _shareableBase() async {
     Directory? base;
     if (Platform.isAndroid) base = await getExternalStorageDirectory();
-    base ??= _root ??= await getApplicationDocumentsDirectory();
-    return Directory('${base.path}/debug/$sessionId');
+    return base ?? (_root ??= await getApplicationDocumentsDirectory());
   }
+
+  /// Folder for a debug night's full recording and logs (not created here).
+  Future<Directory> debugDir(String sessionId) async =>
+      Directory('${(await _shareableBase()).path}/debug/$sessionId');
+
+  /// A night's recording log: microphone and audio session events, and
+  /// every recorder restart (not created here). Kept for every night.
+  Future<File> recordingLog(String sessionId) async =>
+      File('${(await _shareableBase()).path}/logs/$sessionId.log');
 
   Future<List<SleepSession>> loadAll() async {
     final d = await _dir('sessions');
@@ -98,6 +106,8 @@ class SessionStore {
     }
     final debug = await debugDir(s.id);
     if (await debug.exists()) await debug.delete(recursive: true);
+    final log = await recordingLog(s.id);
+    if (await log.exists()) await log.delete();
     changes.value++;
   }
 }

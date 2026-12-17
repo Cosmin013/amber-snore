@@ -15,6 +15,7 @@ import '../models/sleep_session.dart';
 import 'debug_mode.dart';
 import 'night_debug_log.dart';
 import 'night_service.dart';
+import 'recording_log.dart';
 import 'session_store.dart';
 
 /// Listens to the microphone all night, runs the snore detector, and
@@ -44,6 +45,7 @@ class NightRecorder extends ChangeNotifier {
   Timer? _autosave;
   YamnetClassifier? _yamnet;
   NightDebugLog? _debug;
+  RecordingLog? _log;
   Sensitivity _sensitivity = Sensitivity.medium;
   final Set<Future<void>> _checks = {};
   int? _pendingByte;
@@ -78,6 +80,9 @@ class NightRecorder extends ChangeNotifier {
       sensitivity: sensitivity.name,
     );
     session = s;
+    final log = _log = RecordingLog(await _store.recordingLog(s.id));
+    log.add('Night started (sensitivity ${sensitivity.name}'
+        '${DebugMode.enabled.value ? ', debug mode' : ''})');
     _lastClipSec = null;
     _pendingByte = null;
     _ring = _RingBuffer(sampleRate * bufferSeconds);
@@ -108,14 +113,16 @@ class NightRecorder extends ChangeNotifier {
         echoCancel: false,
         noiseSuppress: false,
       ));
-    } catch (_) {
+    } catch (e) {
+      log.add('Microphone failed to start: $e');
       await NightService.stop();
       await _closeDebug();
+      await _closeLog();
       rethrow;
     }
     _sub = stream.listen(
       _onData,
-      onError: (Object e) => debugPrint('Audio stream error: $e'),
+      onError: (Object e) => log.add('Audio stream error: $e'),
     );
 
     await WakelockPlus.enable();
@@ -138,11 +145,14 @@ class NightRecorder extends ChangeNotifier {
     try {
       await _rec.stop();
     } catch (e) {
-      debugPrint('Recorder stop failed: $e');
+      _log?.add('Recorder stop failed: $e');
     }
     _detector?.flush();
     await Future.wait([..._checks]);
     await _closeDebug();
+    _log?.add('Night stopped after ${session?.duration.inMinutes ?? 0} min, '
+        '$snoreCount snores');
+    await _closeLog();
     await WakelockPlus.disable();
     await NightService.stop();
     await _save();
@@ -153,6 +163,11 @@ class NightRecorder extends ChangeNotifier {
   Future<void> _closeDebug() async {
     await _debug?.close();
     _debug = null;
+  }
+
+  Future<void> _closeLog() async {
+    await _log?.close();
+    _log = null;
   }
 
   void _onData(Uint8List data) {
