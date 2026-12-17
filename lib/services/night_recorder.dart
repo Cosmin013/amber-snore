@@ -1,0 +1,315 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:record/record.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../audio/snore_check.dart';
+import '../audio/snore_detector.dart';
+import '../audio/wav.dart';
+import '../audio/yamnet_classifier.dart';
+import '../models/sleep_session.dart';
+import 'night_service.dart';
+import 'session_store.dart';
+
+/// Listens to the microphone all night, runs the snore detector, and
+/// saves short snore clips plus the night's summary on the device.
+///
+/// Sounds the detector flags are double-checked with YAMNet; only those it
+/// also hears as snoring are counted.
+class NightRecorder extends ChangeNotifier {
+  NightRecorder({SessionStore? store})
+      : _store = store ?? SessionStore.instance;
+
+  static const sampleRate = 16000;
+  static const clipSeconds = SnoreClip.lengthSec;
+  static const minSecondsBetweenClips = 300;
+  static const maxClipsPerNight = 40;
+
+  /// Audio kept in memory: enough for a clip, and for the oldest sound in a
+  /// rhythm run when the detector confirms it (up to ~30 s later).
+  static const bufferSeconds = 45;
+
+  final SessionStore _store;
+  final AudioRecorder _rec = AudioRecorder();
+
+  StreamSubscription<Uint8List>? _sub;
+  SnoreDetector? _detector;
+  _RingBuffer? _ring;
+  Timer? _autosave;
+  YamnetClassifier? _yamnet;
+  Sensitivity _sensitivity = Sensitivity.medium;
+  final Set<Future<void>> _checks = {};
+  int? _pendingByte;
+  bool _disposed = false;
+  DateTime _lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
+  double? _lastClipSec;
+
+  SleepSession? session;
+  double levelDb = -90;
+  double floorDb = -90;
+  DateTime? lastSnoreAt;
+
+  bool get isRecording => _sub != null;
+  bool get calibrating => _detector?.noiseFloorDb == null;
+  int get snoreCount => session?.events.length ?? 0;
+
+  /// Returns false if microphone permission was refused.
+  Future<bool> start(Sensitivity sensitivity) async {
+    if (isRecording) return true;
+    if (!await _rec.hasPermission()) return false;
+    _yamnet = await YamnetClassifier.shared();
+    _sensitivity = sensitivity;
+
+    final now = DateTime.now();
+    final s = SleepSession(
+      id: now.millisecondsSinceEpoch.toString(),
+      start: now,
+      end: now,
+      sensitivity: sensitivity.name,
+    );
+    session = s;
+    _lastClipSec = null;
+    _pendingByte = null;
+    _ring = _RingBuffer(sampleRate * bufferSeconds);
+    _detector = SnoreDetector(
+      config: DetectorConfig(
+        sampleRate: sampleRate,
+        thresholdDb: sensitivity.thresholdDb,
+      ),
+      onSnore: _onSnore,
+      onFrame: _onFrame,
+    );
+
+    // Keeps the microphone (and CPU) running with the screen locked.
+    await NightService.start();
+    final Stream<Uint8List> stream;
+    try {
+      stream = await _rec.startStream(const RecordConfig(
+        encoder: AudioEncoder.pcm16bits,
+        sampleRate: sampleRate,
+        numChannels: 1,
+        // Processing meant for voice calls can filter out snoring.
+        autoGain: false,
+        echoCancel: false,
+        noiseSuppress: false,
+      ));
+    } catch (_) {
+      await NightService.stop();
+      rethrow;
+    }
+    _sub = stream.listen(
+      _onData,
+      onError: (Object e) => debugPrint('Audio stream error: $e'),
+    );
+
+    await WakelockPlus.enable();
+    await _store.save(s);
+    _autosave = Timer.periodic(const Duration(minutes: 1), (_) => _save());
+    _notify(force: true);
+    return true;
+  }
+
+  Future<SleepSession?> stop() async {
+    final sub = _sub;
+    if (sub == null) return session;
+    _sub = null;
+    _autosave?.cancel();
+    _autosave = null;
+    await sub.cancel();
+    try {
+      await _rec.stop();
+    } catch (e) {
+      debugPrint('Recorder stop failed: $e');
+    }
+    _detector?.flush();
+    await Future.wait([..._checks]);
+    await WakelockPlus.disable();
+    await NightService.stop();
+    await _save();
+    _notify(force: true);
+    return session;
+  }
+
+  void _onData(Uint8List data) {
+    final samples = _decode(data);
+    if (samples.isEmpty) return;
+    _ring!.add(samples);
+    _detector!.addSamples(samples);
+  }
+
+  /// Converts little-endian PCM16 bytes to samples, carrying odd bytes over.
+  Int16List _decode(Uint8List data) {
+    var bytes = data;
+    final pending = _pendingByte;
+    if (pending != null) {
+      bytes = Uint8List(data.length + 1);
+      bytes[0] = pending;
+      bytes.setRange(1, bytes.length, data);
+      _pendingByte = null;
+    }
+    if (bytes.length.isOdd) _pendingByte = bytes[bytes.length - 1];
+    final count = bytes.length >> 1;
+    final view = ByteData.sublistView(bytes);
+    final out = Int16List(count);
+    for (var i = 0; i < count; i++) {
+      out[i] = view.getInt16(i * 2, Endian.little);
+    }
+    return out;
+  }
+
+  void _onFrame(double db, double floor) {
+    levelDb = db;
+    floorDb = floor;
+    _notify();
+  }
+
+  void _onSnore(DetectedEvent e) {
+    final s = session;
+    if (s == null) return;
+    final yamnet = _yamnet;
+    if (yamnet == null) {
+      _addSnore(s, e, null);
+      return;
+    }
+    // Copy the sound now; the ring buffer keeps moving while YAMNet runs.
+    final (from, to) = yamnetRange(e.startSec, e.durationSec);
+    final audio = _ring!.range(from, to);
+    if (audio.isEmpty) return;
+    final minScore = _sensitivity.minSnoringScore;
+
+    final check = () async {
+      try {
+        final score = await yamnet.snoringScore(audio);
+        if (score >= minScore && identical(session, s)) {
+          _addSnore(s, e, score);
+        }
+      } catch (err) {
+        debugPrint('YAMNet check failed: $err');
+      }
+    }();
+    _checks.add(check);
+    unawaited(check.whenComplete(() => _checks.remove(check)));
+  }
+
+  void _addSnore(SleepSession s, DetectedEvent e, double? score) {
+    final event = SnoreEvent(
+      offsetSec: e.startSec,
+      durationSec: e.durationSec,
+      loudnessDb: e.loudnessAboveFloor,
+      snoringScore: score,
+    );
+    // Checks can finish out of order; keep events sorted by time.
+    var i = s.events.length;
+    while (i > 0 && s.events[i - 1].offsetSec > event.offsetSec) {
+      i--;
+    }
+    s.events.insert(i, event);
+    lastSnoreAt = DateTime.now();
+
+    final nowSec = _detector!.elapsedSec;
+    final last = _lastClipSec;
+    if (s.clips.length < maxClipsPerNight &&
+        (last == null || nowSec - last >= minSecondsBetweenClips)) {
+      _lastClipSec = nowSec;
+      unawaited(_saveClip(s, nowSec));
+    }
+    _notify(force: true);
+  }
+
+  Future<void> _saveClip(SleepSession s, double nowSec) async {
+    final samples = _ring!.last(sampleRate * clipSeconds);
+    final clip = SnoreClip(
+      fileName: '${s.id}_${s.clips.length + 1}.wav',
+      offsetSec: math.max(0.0, nowSec - samples.length / sampleRate),
+    );
+    s.clips.add(clip);
+    try {
+      final path = await _store.clipPath(clip);
+      await File(path).writeAsBytes(encodeWav(samples, sampleRate));
+    } catch (e) {
+      s.clips.remove(clip);
+      debugPrint('Could not save clip: $e');
+    }
+  }
+
+  Future<void> _save() async {
+    final s = session;
+    if (s == null) return;
+    s.end = DateTime.now();
+    try {
+      await _store.save(s);
+    } catch (e) {
+      debugPrint('Could not save session: $e');
+    }
+  }
+
+  void _notify({bool force = false}) {
+    if (_disposed) return;
+    final now = DateTime.now();
+    if (!force && now.difference(_lastNotify).inMilliseconds < 150) return;
+    _lastNotify = now;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    // YAMNet is shared for the app's lifetime, so only the mic is released.
+    if (isRecording) {
+      unawaited(stop().whenComplete(_rec.dispose));
+    } else {
+      unawaited(_rec.dispose());
+    }
+    super.dispose();
+  }
+}
+
+/// Keeps the last few seconds of audio so a clip can be saved after a snore.
+class _RingBuffer {
+  _RingBuffer(int capacity) : _buf = Int16List(capacity);
+
+  final Int16List _buf;
+  int _write = 0;
+  int _count = 0;
+
+  /// Samples added since the start (absolute position of the next sample).
+  int _total = 0;
+
+  void add(Int16List samples) {
+    final cap = _buf.length;
+    for (final v in samples) {
+      _buf[_write] = v;
+      _write = (_write + 1) % cap;
+      if (_count < cap) _count++;
+    }
+    _total += samples.length;
+  }
+
+  /// Samples [from, to) by absolute position, clipped to what is still held.
+  Int16List range(int from, int to) {
+    final cap = _buf.length;
+    final start = math.max(from, _total - _count);
+    final end = math.min(to, _total);
+    if (end <= start) return Int16List(0);
+    final out = Int16List(end - start);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = _buf[(start + i) % cap];
+    }
+    return out;
+  }
+
+  Int16List last(int n) {
+    final cap = _buf.length;
+    final len = math.min(n, _count);
+    final out = Int16List(len);
+    final start = (_write - len + cap) % cap;
+    for (var i = 0; i < len; i++) {
+      out[i] = _buf[(start + i) % cap];
+    }
+    return out;
+  }
+}

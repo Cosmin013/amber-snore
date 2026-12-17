@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="amber">#FFB020</color>
+
+    <string name="night_channel_name">Night recording</string>
+    <string name="night_channel_description">Shown while amber is listening for snoring.</string>
+    <string name="night_notification_title">Listening for snoring</string>
+    <string name="night_notification_text">Tap to open amber. Stop the night in the app.</string>
+</resources>

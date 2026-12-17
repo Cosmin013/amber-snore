@@ -1,0 +1,224 @@
+import 'dart:math' as math;
+
+/// How easily sounds count as snoring.
+enum Sensitivity {
+  low('Low', 14, 0.3),
+  medium('Medium', 10, 0.2),
+  high('High', 7, 0.1);
+
+  const Sensitivity(this.label, this.thresholdDb, this.minSnoringScore);
+  final String label;
+
+  /// dB above background noise a sound needs to reach.
+  final double thresholdDb;
+
+  /// Lowest YAMNet "Snoring" score (0–1) for a sound to count as a snore.
+  final double minSnoringScore;
+}
+
+/// One detected snore sound.
+class SnoreEvent {
+  const SnoreEvent({
+    required this.offsetSec,
+    required this.durationSec,
+    required this.loudnessDb,
+    this.snoringScore,
+  });
+
+  /// Seconds since the night started.
+  final double offsetSec;
+  final double durationSec;
+
+  /// Peak loudness above the room's background noise, in dB.
+  final double loudnessDb;
+
+  /// YAMNet's "Snoring" score (0–1), or null if the model wasn't available.
+  final double? snoringScore;
+
+  Map<String, dynamic> toJson() => {
+        'o': offsetSec,
+        'd': durationSec,
+        'l': loudnessDb,
+        if (snoringScore != null) 's': snoringScore,
+      };
+
+  factory SnoreEvent.fromJson(Map<String, dynamic> j) => SnoreEvent(
+        offsetSec: (j['o'] as num).toDouble(),
+        durationSec: (j['d'] as num).toDouble(),
+        loudnessDb: (j['l'] as num).toDouble(),
+        snoringScore: (j['s'] as num?)?.toDouble(),
+      );
+}
+
+/// A short audio recording of snoring, stored on the device.
+class SnoreClip {
+  const SnoreClip({required this.fileName, required this.offsetSec});
+
+  /// Length of saved clips, in seconds.
+  static const lengthSec = 12;
+
+  /// File name inside the app's clips folder.
+  final String fileName;
+  final double offsetSec;
+
+  Map<String, dynamic> toJson() => {'f': fileName, 'o': offsetSec};
+
+  factory SnoreClip.fromJson(Map<String, dynamic> j) => SnoreClip(
+        fileName: j['f'] as String,
+        offsetSec: (j['o'] as num).toDouble(),
+      );
+}
+
+typedef Episode = ({double start, double end});
+
+/// How loud the snoring in a clip was, above the room's background noise.
+enum ClipLevel {
+  quiet('Quiet'),
+  medium('Medium'),
+  loud('Loud');
+
+  const ClipLevel(this.label);
+  final String label;
+
+  static ClipLevel fromDb(double db) => db >= 25
+      ? ClipLevel.loud
+      : db >= 15
+          ? ClipLevel.medium
+          : ClipLevel.quiet;
+}
+
+/// Snoring minutes within one clock hour of the night.
+typedef HourBucket = ({DateTime hour, double minutes});
+
+/// One night of listening.
+class SleepSession {
+  SleepSession({
+    required this.id,
+    required this.start,
+    required this.end,
+    required this.sensitivity,
+    List<SnoreEvent>? events,
+    List<SnoreClip>? clips,
+  })  : events = events ?? [],
+        clips = clips ?? [];
+
+  final String id;
+  final DateTime start;
+  DateTime end;
+  final String sensitivity;
+  final List<SnoreEvent> events;
+  final List<SnoreClip> clips;
+
+  Duration get duration => end.difference(start);
+
+  /// Snores less than [maxGapSec] apart are grouped into one episode.
+  List<Episode> episodes({double maxGapSec = 30}) {
+    final sorted = [...events]
+      ..sort((a, b) => a.offsetSec.compareTo(b.offsetSec));
+    final out = <Episode>[];
+    for (final e in sorted) {
+      final eEnd = e.offsetSec + e.durationSec;
+      if (out.isNotEmpty && e.offsetSec - out.last.end <= maxGapSec) {
+        out[out.length - 1] =
+            (start: out.last.start, end: math.max(out.last.end, eEnd));
+      } else {
+        out.add((start: e.offsetSec, end: eEnd));
+      }
+    }
+    return out;
+  }
+
+  /// Total time spent in snoring episodes.
+  double get snoringSeconds =>
+      episodes().fold(0.0, (sum, ep) => sum + (ep.end - ep.start));
+
+  double get snorePercent {
+    final total = duration.inMilliseconds / 1000;
+    if (total <= 0) return 0;
+    return (100 * snoringSeconds / total).clamp(0, 100).toDouble();
+  }
+
+  double get eventsPerHour {
+    final hours = duration.inSeconds / 3600;
+    return hours < 1 / 60 ? 0 : events.length / hours;
+  }
+
+  double get maxLoudnessDb =>
+      events.isEmpty ? 0 : events.map((e) => e.loudnessDb).reduce(math.max);
+
+  /// Wall-clock time of a point in the night.
+  DateTime timeAt(double offsetSec) =>
+      start.add(Duration(milliseconds: (offsetSec * 1000).round()));
+
+  SnoreEvent? get loudestEvent => events.isEmpty
+      ? null
+      : events.reduce((a, b) => b.loudnessDb > a.loudnessDb ? b : a);
+
+  /// Loudest snore inside [clip], in dB above the room's noise.
+  double clipLoudnessDb(SnoreClip clip) {
+    final from = clip.offsetSec;
+    final to = clip.offsetSec + SnoreClip.lengthSec;
+    var best = 0.0;
+    for (final e in events) {
+      if (e.offsetSec + e.durationSec >= from && e.offsetSec <= to) {
+        best = math.max(best, e.loudnessDb);
+      }
+    }
+    return best;
+  }
+
+  ClipLevel clipLevel(SnoreClip clip) => ClipLevel.fromDb(clipLoudnessDb(clip));
+
+  /// Clips ordered loudest first.
+  List<SnoreClip> clipsByLoudness() => [...clips]
+    ..sort((a, b) => clipLoudnessDb(b).compareTo(clipLoudnessDb(a)));
+
+  /// Snoring minutes for each clock hour the night covers (11 pm, 12 am, …).
+  List<HourBucket> snoreMinutesByHour() {
+    final first = DateTime(start.year, start.month, start.day, start.hour);
+    final out = <HourBucket>[];
+    for (var h = first;
+        h.isBefore(end) || out.isEmpty;
+        h = h.add(const Duration(hours: 1))) {
+      out.add((hour: h, minutes: 0));
+    }
+    for (final ep in episodes()) {
+      final epStart = timeAt(ep.start), epEnd = timeAt(ep.end);
+      for (var i = 0; i < out.length; i++) {
+        final hStart = out[i].hour;
+        final hEnd = hStart.add(const Duration(hours: 1));
+        final a = epStart.isAfter(hStart) ? epStart : hStart;
+        final b = epEnd.isBefore(hEnd) ? epEnd : hEnd;
+        if (b.isAfter(a)) {
+          out[i] = (
+            hour: hStart,
+            minutes: out[i].minutes + b.difference(a).inMilliseconds / 60000,
+          );
+        }
+      }
+    }
+    return out;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'start': start.toIso8601String(),
+        'end': end.toIso8601String(),
+        'sensitivity': sensitivity,
+        'events': events.map((e) => e.toJson()).toList(),
+        'clips': clips.map((c) => c.toJson()).toList(),
+      };
+
+  factory SleepSession.fromJson(Map<String, dynamic> j) => SleepSession(
+        id: j['id'] as String,
+        start: DateTime.parse(j['start'] as String),
+        end: DateTime.parse(j['end'] as String),
+        sensitivity: j['sensitivity'] as String? ?? 'medium',
+        events: (j['events'] as List? ?? [])
+            .map((e) => SnoreEvent.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        clips: (j['clips'] as List? ?? [])
+            .map((e) => SnoreClip.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}

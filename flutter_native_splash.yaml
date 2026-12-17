@@ -1,0 +1,15 @@
+# Native launch screen (Android + iOS). Regenerate after changing anything here:
+#   dart run flutter_native_splash:create
+# Images (transparent PNGs) live in assets/splash/:
+#   splash_logo.png      1152x1152, pre-Android 12 and iOS
+#   splash_android12.png 1152x1152, logo inside the middle circle (Android 12+)
+#   splash_branding.png  800x320, "amber" wordmark at the bottom
+flutter_native_splash:
+  color: "#0B0B0B"
+  image: assets/splash/splash_logo.png
+  branding: assets/splash/splash_branding.png
+  android_12:
+    color: "#0B0B0B"
+    image: assets/splash/splash_android12.png
+    branding: assets/splash/splash_branding.png
+  web: false

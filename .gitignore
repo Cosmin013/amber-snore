@@ -1,0 +1,15 @@
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+*.iml
+.idea/
+.vscode/
+*.bak
+
+# Private test recordings (see test/recordings/README.md)
+test/recordings/*
+!test/recordings/README.md
