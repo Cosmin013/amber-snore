@@ -76,17 +76,14 @@ class DebugEvent {
 
 const _levelsFile = 'levels.f32';
 const _eventsFile = 'events.json';
-String _audioFile(int part) =>
-    'audio_${(part + 1).toString().padLeft(2, '0')}.wav';
+const _audioFile = 'audio.wav';
 
-/// Records a debug night: all audio (hourly WAV files), loudness per second
-/// and every sound the detector noticed. Failures (e.g. a full disk) stop
-/// the logging but never the night itself.
+/// Records a debug night: all audio (one WAV file; 16 kHz mono fits about
+/// 37 hours), loudness per second and every sound the detector noticed.
+/// Failures (e.g. a full disk) stop the logging but never the night itself.
 class NightDebugLog {
-  NightDebugLog._(this._dir, this.sampleRate);
-
-  /// Seconds of audio per WAV file.
-  static const partSec = 3600;
+  NightDebugLog._(this._dir, this.sampleRate)
+      : _wav = WavFileWriter('${_dir.path}/$_audioFile', sampleRate);
 
   /// Resolution of the loudness log.
   static const binSec = 1.0;
@@ -104,9 +101,7 @@ class NightDebugLog {
 
   final Directory _dir;
   final int sampleRate;
-  WavFileWriter? _wav;
-  int _part = -1;
-  int _samples = 0;
+  final WavFileWriter _wav;
   bool _failed = false;
 
   // Loudness: [max dB, floor dB] for each bin.
@@ -121,28 +116,9 @@ class NightDebugLog {
 
   void addSamples(Int16List samples) {
     if (_failed) return;
-    var offset = 0;
-    while (offset < samples.length) {
-      final part = _samples ~/ (partSec * sampleRate);
-      if (part != _part) _startPart(part);
-      final room = (part + 1) * partSec * sampleRate - _samples;
-      final n = math.min(room, samples.length - offset);
-      _wav?.add(Int16List.sublistView(samples, offset, offset + n));
-      _samples += n;
-      offset += n;
-    }
+    _wav.add(samples);
     // Write about once a second.
-    final wav = _wav;
-    if (wav != null && wav.pendingBytes >= sampleRate * 2) {
-      _guard(wav.flush());
-    }
-  }
-
-  void _startPart(int part) {
-    _part = part;
-    final old = _wav;
-    if (old != null) _guard(old.close());
-    _wav = WavFileWriter('${_dir.path}/${_audioFile(part)}', sampleRate);
+    if (_wav.pendingBytes >= sampleRate * 2) _guard(_wav.flush());
   }
 
   /// One analysed frame from the detector.
@@ -165,7 +141,7 @@ class NightDebugLog {
   Future<void> flush() async {
     if (_failed) return;
     try {
-      await _wav?.flush();
+      await _wav.flush();
       await File('${_dir.path}/$_levelsFile')
           .writeAsBytes(Float32List.fromList(_levels).buffer.asUint8List());
       final sorted = [..._events]
@@ -180,11 +156,10 @@ class NightDebugLog {
   Future<void> close() async {
     await flush();
     try {
-      await _wav?.close();
+      await _wav.close();
     } catch (e) {
       _fail(e);
     }
-    _wav = null;
   }
 
   void _guard(Future<void> f) => f.catchError(_fail);
@@ -197,30 +172,24 @@ class NightDebugLog {
 
 /// A saved debug night, for the graph on the night screen.
 class NightDebugData {
-  NightDebugData._(this.dir, this.levels, this.events, this.audioFiles);
+  NightDebugData._(this.dir, this.levels, this.events, this.audio);
 
   final Directory dir;
 
   /// [max dB, floor dB] pairs, one per [NightDebugLog.binSec].
   final Float32List levels;
   final List<DebugEvent> events;
-  final List<File> audioFiles;
+
+  /// The night's full recording, if it was saved.
+  final File? audio;
 
   int get bins => levels.length ~/ 2;
   double maxDb(int i) => levels[i * 2];
   double floorDb(int i) => levels[i * 2 + 1];
   double get durationSec => bins * NightDebugLog.binSec;
 
-  /// Total size of the recorded audio.
-  int get audioBytes => audioFiles.fold(0, (s, f) => s + f.lengthSync());
-
-  /// Audio file and position within it for a time in the night.
-  (File, Duration)? audioAt(double sec) {
-    final part = sec ~/ NightDebugLog.partSec;
-    if (part < 0 || part >= audioFiles.length) return null;
-    final ms = ((sec - part * NightDebugLog.partSec) * 1000).round();
-    return (audioFiles[part], Duration(milliseconds: ms));
-  }
+  /// Size of the recorded audio.
+  int get audioBytes => audio?.lengthSync() ?? 0;
 
   /// Loads the debug data in [dir], or null if it was not a debug night.
   static Future<NightDebugData?> load(Directory dir) async {
@@ -238,13 +207,9 @@ class NightDebugData {
                 DebugEvent.fromJson(j as Map<String, dynamic>)
             ]
           : <DebugEvent>[];
-      final audio = <File>[];
-      for (var p = 0;; p++) {
-        final f = File('${dir.path}/${_audioFile(p)}');
-        if (!await f.exists()) break;
-        audio.add(f);
-      }
-      return NightDebugData._(dir, levels, events, audio);
+      final audio = File('${dir.path}/$_audioFile');
+      return NightDebugData._(
+          dir, levels, events, await audio.exists() ? audio : null);
     } catch (e) {
       debugPrint('Could not read debug data: $e');
       return null;

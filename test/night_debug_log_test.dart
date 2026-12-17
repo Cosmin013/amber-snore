@@ -49,7 +49,7 @@ void main() {
     expect(data.events.first.yamnetScore, 0.734);
     expect(data.events.last.aboveFloorDb, 30);
 
-    expect(await data.audioFiles.single.length(), 44 + 56000 * 2);
+    expect(await data.audio!.length(), 44 + 56000 * 2);
   });
 
   test('a folder without a log is not a debug night', () async {

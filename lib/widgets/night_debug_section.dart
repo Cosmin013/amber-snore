@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:just_audio/just_audio.dart';
@@ -40,11 +39,10 @@ class _NightDebugSectionState extends State<NightDebugSection> {
   StreamSubscription<PlayerState>? _stateSub;
   _Zoom _zoom = _Zoom.night;
   double _viewStart = 0;
-  File? _loadedFile;
+  bool _loaded = false;
 
   /// Night time being played, or null.
   double? _playingAt;
-  double _fileStartSec = 0;
 
   double get _duration => math.max(1, widget.data.durationSec);
   double get _span => math.min(_duration, _zoom.spanSec ?? _duration);
@@ -54,7 +52,7 @@ class _NightDebugSectionState extends State<NightDebugSection> {
     super.initState();
     _posSub = _player.positionStream.listen((p) {
       if (_playingAt != null && mounted) {
-        setState(() => _playingAt = _fileStartSec + p.inMilliseconds / 1000);
+        setState(() => _playingAt = p.inMilliseconds / 1000);
       }
     });
     _stateSub = _player.playerStateStream.listen((s) {
@@ -71,16 +69,14 @@ class _NightDebugSectionState extends State<NightDebugSection> {
   }
 
   Future<void> _playFrom(double sec) async {
-    final at = widget.data.audioAt(sec);
-    if (at == null) return;
-    final (file, pos) = at;
+    final audio = widget.data.audio;
+    if (audio == null) return;
     try {
-      if (_loadedFile?.path != file.path) {
-        await _player.setFilePath(file.path);
-        _loadedFile = file;
+      if (!_loaded) {
+        await _player.setFilePath(audio.path);
+        _loaded = true;
       }
-      _fileStartSec = sec - pos.inMilliseconds / 1000;
-      await _player.seek(pos);
+      await _player.seek(Duration(milliseconds: (sec * 1000).round()));
       setState(() => _playingAt = sec);
       unawaited(_player.play());
     } catch (e) {
@@ -229,9 +225,7 @@ class _NightDebugSectionState extends State<NightDebugSection> {
           ],
           const SizedBox(height: 8),
           SelectableText(
-            '${d.audioFiles.length} audio '
-            '${d.audioFiles.length == 1 ? 'file' : 'files'}, '
-            '${mb.toStringAsFixed(0)} MB, in ${d.dir.path}',
+            '${mb.toStringAsFixed(0)} MB of audio in ${d.dir.path}',
             style: const TextStyle(fontSize: 11, color: AmberColors.textMuted),
           ),
         ],
