@@ -52,7 +52,9 @@ void main() {
     expect(data.events.last.reason, RejectReason.noRhythm);
     expect(data.events.last.aboveFloorDb, 30);
 
-    expect(await data.audio!.length(), 44 + 56000 * 2);
+    expect(data.audioBytes, 44 + 56000 * 2);
+    expect(data.countsByLabel,
+        {'Counted as a snore': 1, 'Rules: no breathing rhythm': 1});
   });
 
   test('a damaged events file still leaves the loudness graph', () async {

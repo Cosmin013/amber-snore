@@ -200,7 +200,8 @@ class NightDebugLog {
 
 /// A saved debug night, for the graph on the night screen.
 class NightDebugData {
-  NightDebugData._(this.dir, this.levels, this.events, this.audio);
+  NightDebugData._(
+      this.dir, this.levels, this.events, this.audio, this.audioBytes);
 
   final Directory dir;
 
@@ -217,7 +218,18 @@ class NightDebugData {
   double get durationSec => bins * NightDebugLog.binSec;
 
   /// Size of the recorded audio.
-  int get audioBytes => audio?.lengthSync() ?? 0;
+  final int audioBytes;
+
+  /// How many sounds had each result, by [DebugEvent.label]: counted first,
+  /// then YAMNet, then each rule in the detector's order.
+  late final Map<String, int> countsByLabel = () {
+    int kind(DebugEvent e) => e.outcome.index * 100 + (e.reason?.index ?? 0);
+    final counts = <String, int>{};
+    for (final e in [...events]..sort((a, b) => kind(a) - kind(b))) {
+      counts[e.label] = (counts[e.label] ?? 0) + 1;
+    }
+    return counts;
+  }();
 
   /// Loads the debug data in [dir], or null if it was not a debug night.
   /// Each file loads on its own: a damaged one only leaves its part empty.
@@ -225,6 +237,7 @@ class NightDebugData {
     final levelsFile = File('${dir.path}/$_levelsFile');
     if (!await levelsFile.exists()) return null;
     final audio = File('${dir.path}/$_audioFile');
+    final hasAudio = await audio.exists();
     return NightDebugData._(
       dir,
       await _read(levelsFile, Float32List(0), (bytes) {
@@ -241,7 +254,8 @@ class NightDebugData {
                 for (final j in jsonDecode(utf8.decode(bytes)) as List<dynamic>)
                   DebugEvent.fromJson(j as Map<String, dynamic>)
               ]),
-      await audio.exists() ? audio : null,
+      hasAudio ? audio : null,
+      hasAudio ? await audio.length() : 0,
     );
   }
 

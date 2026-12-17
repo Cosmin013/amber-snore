@@ -188,7 +188,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                   ),
                   if (_debug case final debug?) ...[
                     const SizedBox(height: 12),
-                    NightDebugSection(session: s, data: debug),
+                    NightDebugSection(session: s, data: debug, player: _player),
                   ],
                   const SizedBox(height: 24),
                   Row(

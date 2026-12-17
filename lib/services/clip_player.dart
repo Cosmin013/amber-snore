@@ -6,7 +6,8 @@ import 'package:just_audio/just_audio.dart';
 import '../models/sleep_session.dart';
 import 'session_store.dart';
 
-/// Plays one snore clip at a time; tapping the playing clip stops it.
+/// Plays one snore clip (or one debug recording) at a time; tapping the
+/// playing clip stops it.
 class ClipPlayer extends ChangeNotifier {
   ClipPlayer() {
     _stateSub = _player.playerStateStream.listen((s) {
@@ -21,8 +22,12 @@ class ClipPlayer extends ChangeNotifier {
   StreamSubscription<PlayerState>? _stateSub;
   bool _disposed = false;
 
-  /// File name of the clip playing now, if any.
+  /// File name of the clip playing now, or path of a file started with
+  /// [playFrom], if any.
   String? playing;
+
+  /// Playback position, while something is playing.
+  Stream<Duration> get position => _player.positionStream;
 
   bool isPlaying(SnoreClip clip) => playing == clip.fileName;
 
@@ -36,6 +41,15 @@ class ClipPlayer extends ChangeNotifier {
     await _player.stop();
     await _player.setFilePath(await SessionStore.instance.clipPath(clip));
     _set(clip.fileName);
+    unawaited(_player.play());
+  }
+
+  /// Plays the audio file at [path] from [at], replacing what was playing.
+  /// Throws if the file can't be played.
+  Future<void> playFrom(String path, Duration at) async {
+    await _player.stop();
+    await _player.setFilePath(path, initialPosition: at);
+    _set(path);
     unawaited(_player.play());
   }
 

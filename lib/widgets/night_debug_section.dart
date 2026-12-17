@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/sleep_session.dart';
+import '../services/clip_player.dart';
 import '../services/night_debug_log.dart';
 import '../theme.dart';
 import '../util/format.dart';
@@ -13,10 +13,16 @@ import '../util/format.dart';
 /// detector noticed, and playback of the full recording from any point.
 class NightDebugSection extends StatefulWidget {
   const NightDebugSection(
-      {super.key, required this.session, required this.data});
+      {super.key,
+      required this.session,
+      required this.data,
+      required this.player});
 
   final SleepSession session;
   final NightDebugData data;
+
+  /// The night screen's player, so a clip and the recording never overlap.
+  final ClipPlayer player;
 
   @override
   State<NightDebugSection> createState() => _NightDebugSectionState();
@@ -34,15 +40,17 @@ enum _Zoom {
 }
 
 class _NightDebugSectionState extends State<NightDebugSection> {
-  final _player = AudioPlayer();
   StreamSubscription<Duration>? _posSub;
-  StreamSubscription<PlayerState>? _stateSub;
   _Zoom _zoom = _Zoom.night;
   double _viewStart = 0;
-  bool _loaded = false;
+  double _position = 0;
+
+  bool get _playing =>
+      widget.data.audio != null &&
+      widget.player.playing == widget.data.audio!.path;
 
   /// Night time being played, or null.
-  double? _playingAt;
+  double? get _playingAt => _playing ? _position : null;
 
   double get _duration => math.max(1, widget.data.durationSec);
   double get _span => math.min(_duration, _zoom.spanSec ?? _duration);
@@ -50,45 +58,33 @@ class _NightDebugSectionState extends State<NightDebugSection> {
   @override
   void initState() {
     super.initState();
-    _posSub = _player.positionStream.listen((p) {
-      if (_playingAt != null && mounted) {
-        setState(() => _playingAt = p.inMilliseconds / 1000);
-      }
-    });
-    _stateSub = _player.playerStateStream.listen((s) {
-      if (s.processingState == ProcessingState.completed) _stop();
+    widget.player.addListener(_refresh);
+    _posSub = widget.player.position.listen((p) {
+      if (_playing) setState(() => _position = p.inMilliseconds / 1000);
     });
   }
 
+  void _refresh() => setState(() {});
+
   @override
   void dispose() {
+    widget.player.removeListener(_refresh);
     _posSub?.cancel();
-    _stateSub?.cancel();
-    _player.dispose();
     super.dispose();
   }
 
   Future<void> _playFrom(double sec) async {
     final audio = widget.data.audio;
     if (audio == null) return;
+    _position = sec;
     try {
-      if (!_loaded) {
-        await _player.setFilePath(audio.path);
-        _loaded = true;
-      }
-      await _player.seek(Duration(milliseconds: (sec * 1000).round()));
-      setState(() => _playingAt = sec);
-      unawaited(_player.play());
+      await widget.player
+          .playFrom(audio.path, Duration(milliseconds: (sec * 1000).round()));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not play the recording: $e')));
     }
-  }
-
-  Future<void> _stop() async {
-    await _player.pause();
-    if (mounted) setState(() => _playingAt = null);
   }
 
   void _setZoom(_Zoom z) {
@@ -119,12 +115,7 @@ class _NightDebugSectionState extends State<NightDebugSection> {
         .firstWhere((s) => s.name == widget.session.sensitivity,
             orElse: () => Sensitivity.medium)
         .thresholdDb;
-    // Counted first, then YAMNet, then each rule in the detector's order.
-    int kind(DebugEvent e) => e.outcome.index * 100 + (e.reason?.index ?? 0);
-    final counts = <String, int>{};
-    for (final e in [...d.events]..sort((a, b) => kind(a) - kind(b))) {
-      counts[e.label] = (counts[e.label] ?? 0) + 1;
-    }
+    final counts = d.countsByLabel;
     final mb = d.audioBytes / (1024 * 1024);
 
     return Container(
@@ -198,7 +189,7 @@ class _NightDebugSectionState extends State<NightDebugSection> {
               children: [
                 IconButton(
                   tooltip: 'Stop',
-                  onPressed: _stop,
+                  onPressed: widget.player.stop,
                   icon:
                       const Icon(Icons.stop_rounded, color: AmberColors.accent),
                 ),
