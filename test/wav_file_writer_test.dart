@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:snoring_app/audio/wav.dart';
 import 'package:snoring_app/audio/wav_file_writer.dart';
 
 void main() {
@@ -25,12 +26,22 @@ void main() {
     expect(u32(b, 4), 36 + 6);
 
     w.add(Int16List.fromList([4, -5]));
-    expect(w.samples, 5);
     await w.close();
     b = await File(path).readAsBytes();
     expect(b.length, 44 + 10);
     expect(u32(b, 24), 16000);
     expect(u32(b, 40), 10);
     expect(ByteData.sublistView(b).getInt16(44 + 8, Endian.little), -5);
+  });
+
+  test('streamed file matches encodeWav byte for byte', () async {
+    final samples = Int16List.fromList([for (var i = 0; i < 500; i++) i - 250]);
+    final path = '${dir.path}/b.wav';
+    final w = WavFileWriter(path, 16000)
+      ..add(Int16List.sublistView(samples, 0, 200));
+    await w.flush();
+    w.add(Int16List.sublistView(samples, 200));
+    await w.close();
+    expect(await File(path).readAsBytes(), encodeWav(samples, 16000));
   });
 }
