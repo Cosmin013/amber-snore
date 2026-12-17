@@ -68,6 +68,13 @@ class NightRecorder extends ChangeNotifier {
   NightDebugLog? _debug;
   RecordingLog? _log;
   AudioSession? _audioSession;
+  final List<StreamSubscription<Object?>> _audioEventSubs = [];
+
+  /// A night is in progress (the microphone may be briefly closed while it
+  /// restarts).
+  bool _active = false;
+  Timer? _restartTimer;
+  Future<void>? _restartRun;
   Sensitivity _sensitivity = Sensitivity.medium;
   final Set<Future<void>> _checks = {};
   int? _pendingByte;
@@ -80,7 +87,7 @@ class NightRecorder extends ChangeNotifier {
   double floorDb = -90;
   DateTime? lastSnoreAt;
 
-  bool get isRecording => _sub != null;
+  bool get isRecording => _active;
   bool get calibrating => _detector?.noiseFloorDb == null;
 
   /// Whether this night is also recording all audio for debugging.
@@ -106,7 +113,6 @@ class NightRecorder extends ChangeNotifier {
     log.add('Night started (sensitivity ${sensitivity.name}'
         '${DebugMode.enabled.value ? ', debug mode' : ''})');
     _lastClipSec = null;
-    _pendingByte = null;
     _ring = _RingBuffer(sampleRate * bufferSeconds);
     _detector = SnoreDetector(
       config: DetectorConfig(
@@ -123,30 +129,29 @@ class NightRecorder extends ChangeNotifier {
     }
 
     try {
-      _audioSession = await RecordingAudioSession.begin();
+      final audioSession = _audioSession = await RecordingAudioSession.begin();
       // On iOS the session above is used instead of the plugin's own.
       await _rec.ios?.manageAudioSession(false);
+      _listenForAudioEvents(audioSession);
     } catch (e) {
       log.add('Audio session setup failed: $e');
     }
 
     // Keeps the microphone (and CPU) running with the screen locked.
     await NightService.start();
-    final Stream<Uint8List> stream;
+    _active = true;
     try {
-      stream = await _rec.startStream(_recordConfig);
+      await _openMic();
     } catch (e) {
       log.add('Microphone failed to start: $e');
+      _active = false;
+      await _stopAudioEvents();
       await NightService.stop();
       await _endAudioSession();
       await _closeDebug();
       await _closeLog();
       rethrow;
     }
-    _sub = stream.listen(
-      _onData,
-      onError: (Object e) => log.add('Audio stream error: $e'),
-    );
 
     await WakelockPlus.enable();
     await _store.save(s);
@@ -159,17 +164,15 @@ class NightRecorder extends ChangeNotifier {
   }
 
   Future<SleepSession?> stop() async {
-    final sub = _sub;
-    if (sub == null) return session;
-    _sub = null;
+    if (!_active) return session;
+    _active = false;
+    _restartTimer?.cancel();
+    // A restart in progress must not reopen the microphone afterwards.
+    await _restartRun;
     _autosave?.cancel();
     _autosave = null;
-    await sub.cancel();
-    try {
-      await _rec.stop();
-    } catch (e) {
-      _log?.add('Recorder stop failed: $e');
-    }
+    await _stopAudioEvents();
+    await _closeMic();
     await _endAudioSession();
     _detector?.flush();
     await Future.wait([..._checks]);
@@ -182,6 +185,99 @@ class NightRecorder extends ChangeNotifier {
     await _save();
     _notify(force: true);
     return session;
+  }
+
+  /// Opens the microphone stream. Throws if it can't.
+  Future<void> _openMic() async {
+    // A new stream starts on a sample boundary.
+    _pendingByte = null;
+    final stream = await _rec.startStream(_recordConfig);
+    _sub = stream.listen(
+      _onData,
+      onError: (Object e) => _log?.add('Audio stream error: $e'),
+      onDone: () {
+        if (_active) _scheduleRestart('audio stream ended');
+      },
+    );
+  }
+
+  Future<void> _closeMic() async {
+    final sub = _sub;
+    _sub = null;
+    await sub?.cancel();
+    try {
+      await _rec.stop();
+    } catch (e) {
+      _log?.add('Recorder stop failed: $e');
+    }
+  }
+
+  /// Closes the microphone and opens it again, rather than trusting it to
+  /// recover by itself. The night, detector and logs carry on; they only
+  /// miss the audio of the gap. Calls during a restart share it.
+  Future<void> _restart(String reason) {
+    _restartTimer?.cancel();
+    if (!_active) return Future.value();
+    return _restartRun ??= () async {
+      _log?.add('Restart ($reason)');
+      try {
+        await _closeMic();
+        await _openMic();
+        _log?.add('Restart done');
+      } catch (e) {
+        _log?.add('Restart failed: $e');
+      } finally {
+        _restartRun = null;
+      }
+    }();
+  }
+
+  /// Restarts after a moment, so a burst of events (e.g. a headset adding
+  /// several devices) causes a single restart.
+  void _scheduleRestart(String reason) {
+    _restartTimer?.cancel();
+    _restartTimer = Timer(const Duration(seconds: 1), () => _restart(reason));
+  }
+
+  /// Logs audio session and recorder events, restarting the microphone
+  /// when an interruption ends or an input device comes or goes.
+  void _listenForAudioEvents(AudioSession session) {
+    String describe(Set<AudioDevice> devices) => devices
+        .map((d) => '${d.type.name}${d.isInput ? ' (input)' : ''}')
+        .join(', ');
+
+    _audioEventSubs.addAll([
+      session.interruptionEventStream.listen((e) {
+        _log?.add('Interruption ${e.begin ? 'began' : 'ended'} '
+            '(${e.type.name})');
+        if (!e.begin) _scheduleRestart('interruption ended');
+      }),
+      // Headphones unplugged: the output changes. A headset microphone
+      // going away also arrives as a device change below.
+      session.becomingNoisyEventStream
+          .listen((_) => _log?.add('Becoming noisy (audio output removed)')),
+      session.devicesChangedEventStream.listen((e) {
+        if (e.devicesAdded.isNotEmpty) {
+          _log?.add('Devices added: ${describe(e.devicesAdded)}');
+        }
+        if (e.devicesRemoved.isNotEmpty) {
+          _log?.add('Devices removed: ${describe(e.devicesRemoved)}');
+        }
+        if ({...e.devicesAdded, ...e.devicesRemoved}.any((d) => d.isInput)) {
+          _scheduleRestart('input device changed');
+        }
+      }),
+      _rec.onStateChanged().listen(
+            (state) => _log?.add('Recorder state: ${state.name}'),
+            onError: (Object e) => _log?.add('Recorder error: $e'),
+          ),
+    ]);
+  }
+
+  Future<void> _stopAudioEvents() async {
+    final subs = [..._audioEventSubs];
+    _audioEventSubs.clear();
+    await Future.wait([for (final s in subs) s.cancel()]);
   }
 
   Future<void> _closeDebug() async {
