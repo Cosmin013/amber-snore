@@ -14,6 +14,7 @@ import '../audio/wav.dart';
 import '../audio/yamnet_classifier.dart';
 import '../models/sleep_session.dart';
 import 'debug_mode.dart';
+import 'mic_watchdog.dart';
 import 'night_debug_log.dart';
 import 'night_service.dart';
 import 'recording_audio_session.dart';
@@ -75,6 +76,8 @@ class NightRecorder extends ChangeNotifier {
   bool _active = false;
   Timer? _restartTimer;
   Future<void>? _restartRun;
+  MicWatchdog? _watchdog;
+  Timer? _watchdogTimer;
   Sensitivity _sensitivity = Sensitivity.medium;
   final Set<Future<void>> _checks = {};
   int? _pendingByte;
@@ -137,6 +140,17 @@ class NightRecorder extends ChangeNotifier {
       log.add('Audio session setup failed: $e');
     }
 
+    _watchdog = MicWatchdog(
+      sampleRate: sampleRate,
+      onStall: (quiet) => _restart('no audio for ${quiet.inSeconds} s'),
+      onSilenced: () => _log?.add('Microphone silenced by the system '
+          '(a call or another app is using it)'),
+      onUnsilenced: () {
+        _log?.add('Microphone back');
+        _scheduleRestart('silence ended');
+      },
+    );
+
     // Keeps the microphone (and CPU) running with the screen locked.
     await NightService.start();
     _active = true;
@@ -145,6 +159,7 @@ class NightRecorder extends ChangeNotifier {
     } catch (e) {
       log.add('Microphone failed to start: $e');
       _active = false;
+      _watchdog = null;
       await _stopAudioEvents();
       await NightService.stop();
       await _endAudioSession();
@@ -152,6 +167,9 @@ class NightRecorder extends ChangeNotifier {
       await _closeLog();
       rethrow;
     }
+
+    _watchdogTimer =
+        Timer.periodic(const Duration(seconds: 1), (_) => _watchdog?.tick());
 
     await WakelockPlus.enable();
     await _store.save(s);
@@ -167,6 +185,8 @@ class NightRecorder extends ChangeNotifier {
     if (!_active) return session;
     _active = false;
     _restartTimer?.cancel();
+    _watchdogTimer?.cancel();
+    _watchdogTimer = null;
     // A restart in progress must not reopen the microphone afterwards.
     await _restartRun;
     _autosave?.cancel();
@@ -191,6 +211,7 @@ class NightRecorder extends ChangeNotifier {
   Future<void> _openMic() async {
     // A new stream starts on a sample boundary.
     _pendingByte = null;
+    _watchdog?.reset();
     final stream = await _rec.startStream(_recordConfig);
     _sub = stream.listen(
       _onData,
@@ -304,6 +325,7 @@ class NightRecorder extends ChangeNotifier {
   void _onData(Uint8List data) {
     final samples = _decode(data);
     if (samples.isEmpty) return;
+    _watchdog?.onSamples(samples);
     _ring!.add(samples);
     _debug?.addSamples(samples);
     _detector!.addSamples(samples);
