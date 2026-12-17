@@ -33,7 +33,7 @@ void main() {
       log.addFrame(t >= 1 && t < 2 ? -20 : -50, -55, frameSec);
     }
     log
-      ..addEvent(DebugEvent.rejected(sound(2.5), RejectReason.noRhythm))
+      ..addEvent(DebugEvent.rejected(sound(2.5), RejectReason.tooShort))
       ..addEvent(
           DebugEvent.checked(sound(1.2), counted: true, yamnetScore: 0.734));
     await log.close();
@@ -49,12 +49,12 @@ void main() {
     expect(data.events.first.yamnetScore, 0.734);
     expect(data.events.first.reason, isNull);
     expect(data.events.last.outcome, DebugOutcome.rulesRejected);
-    expect(data.events.last.reason, RejectReason.noRhythm);
+    expect(data.events.last.reason, RejectReason.tooShort);
     expect(data.events.last.aboveFloorDb, 30);
 
     expect(data.audioBytes, 44 + 56000 * 2);
-    expect(data.countsByLabel,
-        {'Counted as a snore': 1, 'Rules: no breathing rhythm': 1});
+    expect(
+        data.countsByLabel, {'Counted as a snore': 1, 'Rules: too short': 1});
   });
 
   test('a damaged events file still leaves the loudness graph', () async {
@@ -76,5 +76,11 @@ void main() {
 
   test('a folder without a log is not a debug night', () async {
     expect(await NightDebugData.load(dir), isNull);
+  });
+
+  test('reads sounds logged by the old rhythm check', () {
+    final e = DebugEvent.fromJson(
+        {'t': 1.0, 'd': 0.8, 'db': 15.0, 'low': 0.9, 'out': 'noRhythm'});
+    expect(e.reason, RejectReason.noRhythm);
   });
 }

@@ -7,11 +7,10 @@ Everything stays on the phone: there is no server and no account.
 
 - **Listens all night** through the microphone (16 kHz mono) with the screen kept awake.
 - **Detects snoring on the device** (`lib/audio/snore_detector.dart`):
-  1. Measures the room's background noise for 3 seconds, then keeps tracking it.
-  2. Finds sounds that are louder than that background (by 7, 10 or 14 dB, depending on sensitivity).
-  3. Keeps sounds that last 0.25–4 s and have most of their energy below 800 Hz (snoring is low-pitched; speech, alarms and clinking are not).
-  4. Counts them as snoring only when at least 3 repeat with a breathing rhythm (every 1.5–12 s, evenly spaced).
-  5. Double-checks each one with [YAMNet](https://www.kaggle.com/models/google/yamnet), Google's on-device sound classifier (`assets/models/yamnet.tflite`, run with `flutter_litert`). A sound counts only if YAMNet's "Snoring" score reaches 0.3 / 0.2 / 0.1 (low / medium / high sensitivity). If the model can't load, the rule-based result is used.
+  1. Tracks the room's background noise: a low percentile of the last minute of quiet audio, so snoring doesn't raise it.
+  2. Finds sounds that are louder than that background by a margin (4–16 dB, set by the sensitivity slider; 10 dB by default).
+  3. Keeps sounds that last 0.25–5 s and have most of their energy below 800 Hz (snoring is low-pitched; speech, alarms and clinking are not). A sound resuming within 0.5 s of the last one's end (and 1.5 s of its start) is treated as its tail, not a new sound.
+  4. Checks each one with [YAMNet](https://www.kaggle.com/models/google/yamnet), Google's on-device sound classifier (`assets/models/yamnet.tflite`, run with `flutter_litert`), which decides whether it is snoring. A sound counts only if YAMNet's "Snoring" score reaches a minimum that rises with the margin (0.1 at 7 dB, 0.2 at 10 dB, 0.3 at 14 dB). If the model can't load, every sound that passed the rules is counted. Snores YAMNet confirms less than 1 s apart count as one.
 - **Saves recordings on the device**: a 12-second WAV clip when snoring starts (at most one every 5 minutes, 40 per night), stored in the app's private documents folder.
 - **Home** shows last night: minutes of snoring, the loudest moment, and snoring per hour.
 - **History** shows the last 7 nights and each night's loudest clips, which you can play or delete
@@ -78,6 +77,6 @@ no blue light at night). Colours and text styles are in `lib/theme.dart`.
   (recording still works). Some phone makers (Xiaomi, Huawei, Samsung) may
   still stop the app overnight unless battery optimisation is turned off for it.
 - **iOS**: recording continues when the screen locks (background audio mode).
-- YAMNet removes most non-snore sounds (a rhythmic fan, talking), but a bed
+- YAMNet removes most non-snore sounds (a fan, talking), but a bed
   partner's snoring will still be counted. If you get false positives, lower
   the sensitivity.

@@ -42,6 +42,44 @@ void main() {
     expect(s.loudestEvent!.offsetSec, 2000);
   });
 
+  group('addSnore', () {
+    SnoreEvent ev(double at, double len, {double db = 20, double? score}) =>
+        SnoreEvent(
+            offsetSec: at,
+            durationSec: len,
+            loudnessDb: db,
+            snoringScore: score);
+
+    test('counts snores less than 1 s apart as one', () {
+      final s = night([]);
+      expect(s.addSnore(ev(5, 0.4, db: 12, score: 0.5)), isTrue);
+      // Starts 0.8 s after the first ends.
+      expect(s.addSnore(ev(6.2, 1.2, db: 25, score: 0.3)), isFalse);
+      final e = s.events.single;
+      expect(e.offsetSec, 5);
+      expect(e.durationSec, closeTo(2.4, 1e-9));
+      expect(e.loudnessDb, 25);
+      expect(e.snoringScore, 0.5);
+    });
+
+    test('keeps snores 1 s or more apart separate, sorted', () {
+      final s = night([]);
+      expect(s.addSnore(ev(10, 1)), isTrue);
+      expect(s.addSnore(ev(5, 1)), isTrue); // Ends 4 s before.
+      expect(s.addSnore(ev(12, 1)), isTrue); // Exactly 1 s after.
+      expect([for (final e in s.events) e.offsetSec], [5, 10, 12]);
+    });
+
+    test('a late snore between two others joins all three', () {
+      final s = night([]);
+      s.addSnore(ev(5, 1));
+      s.addSnore(ev(7.5, 1));
+      expect(s.addSnore(ev(6.3, 1)), isFalse);
+      final e = s.events.single;
+      expect([e.offsetSec, e.endSec], [5, 8.5]);
+    });
+  });
+
   test('keeps the margin, and reads nights saved with a preset', () {
     final s = night([]);
     expect(SleepSession.fromJson(s.toJson()).marginDb, 10);

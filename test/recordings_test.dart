@@ -50,7 +50,7 @@ String t(double sec) {
 }
 
 class Run {
-  final confirmed = <DetectedEvent>[];
+  final reported = <DetectedEvent>[];
   final rejected = <(DetectedEvent, RejectReason)>[];
 
   /// Per-frame dB above the noise floor.
@@ -61,7 +61,7 @@ Run detect(Int16List audio, Sensitivity s) {
   final run = Run();
   final d = SnoreDetector(
     config: DetectorConfig(sampleRate: sr, marginDb: s.marginDb),
-    onSnore: run.confirmed.add,
+    onSnore: run.reported.add,
     onRejected: (e, r) => run.rejected.add((e, r)),
     onFrame: (db, floor) => run.aboveFloor.add(db - floor),
   );
@@ -114,7 +114,7 @@ void main() {
         var kept = 0, keptTight = 0;
         final keptEvents = <DetectedEvent>[];
         final lowScores = <String>[];
-        for (final e in run.confirmed) {
+        for (final e in run.reported) {
           final score = await yamnet.snoringScore(
               slice(audio, yamnetRange(e.startSec, e.durationSec)));
           final tight = await yamnet.snoringScore(slice(
@@ -144,7 +144,7 @@ void main() {
         for (final w in snoringWin) {
           if (overlaps(w.$1, keptEvents)) continue;
           String reason;
-          if (overlaps(w.$1, run.confirmed)) {
+          if (overlaps(w.$1, run.reported)) {
             reason = 'YAMNet score below ${s.minSnoringScore}';
           } else {
             final rej = run.rejected
@@ -170,7 +170,7 @@ void main() {
 
         out
           ..writeln(
-              '-- ${s.marginDb.toStringAsFixed(0)} dB margin: rhythm-confirmed ${run.confirmed.length}, '
+              '-- ${s.marginDb.toStringAsFixed(0)} dB margin: sent to YAMNet ${run.reported.length}, '
               'counted $kept (with old tight window: $keptTight)')
           ..writeln(
               '   rejected by rules: ${reasons.entries.map((e) => '${e.key.label} ${e.value}').join(', ')}')
@@ -186,7 +186,7 @@ void main() {
       // A few sample sounds the rules found, for eyeballing.
       final run = detect(audio, Sensitivity.standard);
       final all = [
-        for (final e in run.confirmed) (e, 'confirmed'),
+        for (final e in run.reported) (e, 'reported'),
         for (final (e, r) in run.rejected) (e, r.label),
       ]..sort((a, b) => a.$1.startSec.compareTo(b.$1.startSec));
       out.writeln(

@@ -43,7 +43,7 @@ List<DetectedEvent> run(Int16List audio) {
 }
 
 void main() {
-  test('detects rhythmic low-pitched snoring', () {
+  test('detects low-pitched snoring', () {
     final audio = synth(40, (t) => inBurst(t, 5, 4, 1.2) ? snoreTone(t) : 0);
     final found = run(audio);
     expect(found.length, greaterThanOrEqualTo(7));
@@ -52,14 +52,23 @@ void main() {
     }
   });
 
-  test('ignores high-pitched sounds even when rhythmic', () {
+  test('ignores high-pitched sounds', () {
     final audio = synth(40, (t) => inBurst(t, 5, 4, 1.2) ? speechTone(t) : 0);
     expect(run(audio), isEmpty);
   });
 
-  test('ignores a single low-pitched sound', () {
+  test('reports a single low-pitched sound, for YAMNet to judge', () {
     final audio = synth(20, (t) => inBurst(t, 6, 100, 1.0) ? snoreTone(t) : 0);
-    expect(run(audio), isEmpty);
+    final found = run(audio);
+    expect(found, hasLength(1));
+    expect(found.single.startSec, closeTo(6, 0.1));
+  });
+
+  test('reports irregularly spaced snores too', () {
+    final starts = [5.0, 7.0, 16.0, 19.0, 33.0];
+    final audio = synth(
+        40, (t) => starts.any((s) => t >= s && t < s + 1) ? snoreTone(t) : 0);
+    expect([for (final e in run(audio)) e.startSec.roundToDouble()], starts);
   });
 
   test('ignores long continuous noise', () {
@@ -85,7 +94,7 @@ void main() {
     }
   });
 
-  test('keeps the loud snore when a faint breath comes just before it', () {
+  test('reports both sounds when a faint breath comes just before a snore', () {
     // Faint 0.4 s breath, then 0.8 s later a loud 1.2 s snore, every 4 s.
     final audio = synth(
         40,
@@ -94,13 +103,14 @@ void main() {
             : inBurst(t, 6.2, 4, 1.2)
                 ? snoreTone(t)
                 : 0);
-    // Loud snores start at 6.2, 10.2, … 38.2 s: 9 of them. YAMNet later
-    // decides about the faint breaths, so they may be reported too.
-    final loud = run(audio).where((e) {
-      final phase = (e.startSec - 6.2) / 4;
-      return (phase - phase.round()).abs() * 4 < 0.1;
-    }).length;
-    expect(loud, greaterThanOrEqualTo(8));
+    // Breaths at 5, 9, … 37 s and snores at 6.2, 10.2, … 38.2 s: YAMNet
+    // judges each one.
+    final starts = [for (final e in run(audio)) e.startSec];
+    expect(starts, hasLength(18));
+    for (var i = 0; i < 9; i++) {
+      expect(starts[2 * i], closeTo(5 + 4 * i, 0.1));
+      expect(starts[2 * i + 1], closeTo(6.2 + 4 * i, 0.1));
+    }
   });
 
   group('baseline', () {

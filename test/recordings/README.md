@@ -5,7 +5,7 @@ Put real night recordings here (WAV, M4A, MP3, anything ffmpeg can read), then r
     flutter test test/recordings_test.dart
 
 The report shows, for each sensitivity, how many snores the app would count and
-why the rest were missed (too quiet, not low-pitched, no breathing rhythm,
+why the rest were missed (too quiet, not low-pitched, tail of the last sound,
 YAMNet score too low, …).
 
 Most useful: several minutes from a phone on the nightstand, as the app would

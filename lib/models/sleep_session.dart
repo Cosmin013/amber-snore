@@ -22,10 +22,13 @@ class Sensitivity {
 
   /// Lowest YAMNet "Snoring" score (0–1) for a sound to count as a snore.
   /// Stricter as the margin grows, matching the old presets at 7, 10 and
-  /// 14 dB (0.1, 0.2, 0.3).
-  double get minSnoringScore =>
-      (marginDb <= 10 ? 0.2 + (marginDb - 10) / 30 : 0.2 + (marginDb - 10) / 40)
-          .clamp(0.05, 0.35);
+  /// 14 dB (0.1, 0.2, 0.3). Rounded to 0.01 so it reads cleanly in logs.
+  double get minSnoringScore {
+    final s = marginDb <= 10
+        ? 0.2 + (marginDb - 10) / 30
+        : 0.2 + (marginDb - 10) / 40;
+    return (s.clamp(0.05, 0.35) * 100).round() / 100;
+  }
 
   /// What this margin means for the user.
   String get description => marginDb >= 13
@@ -60,6 +63,20 @@ class SnoreEvent {
 
   /// YAMNet's "Snoring" score (0–1), or null if the model wasn't available.
   final double? snoringScore;
+
+  double get endSec => offsetSec + durationSec;
+
+  /// One snore covering both this and [other]: loudest level, best score.
+  SnoreEvent mergedWith(SnoreEvent other) {
+    final a = snoringScore, b = other.snoringScore;
+    final start = math.min(offsetSec, other.offsetSec);
+    return SnoreEvent(
+      offsetSec: start,
+      durationSec: math.max(endSec, other.endSec) - start,
+      loudnessDb: math.max(loudnessDb, other.loudnessDb),
+      snoringScore: a == null || b == null ? a ?? b : math.max(a, b),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'o': offsetSec,
@@ -138,6 +155,32 @@ class SleepSession {
   final List<SnoreClip> clips;
 
   Duration get duration => end.difference(start);
+
+  /// Snores less than this far apart (end to start) count as one.
+  static const mergeGapSec = 1.0;
+
+  /// Adds a snore, keeping [events] sorted by time. A snore within
+  /// [mergeGapSec] of others is merged with them into one. Returns false
+  /// when it was merged, i.e. no new snore was counted.
+  bool addSnore(SnoreEvent e) {
+    var merged = e;
+    var isNew = true;
+    // Snores may arrive out of order, so one can bridge two existing ones.
+    for (var i = events.length - 1; i >= 0; i--) {
+      final other = events[i];
+      if (merged.offsetSec - other.endSec < mergeGapSec &&
+          other.offsetSec - merged.endSec < mergeGapSec) {
+        merged = merged.mergedWith(events.removeAt(i));
+        isNew = false;
+      }
+    }
+    var i = events.length;
+    while (i > 0 && events[i - 1].offsetSec > merged.offsetSec) {
+      i--;
+    }
+    events.insert(i, merged);
+    return isNew;
+  }
 
   /// Snores less than [maxGapSec] apart are grouped into one episode.
   List<Episode> episodes({double maxGapSec = 30}) {

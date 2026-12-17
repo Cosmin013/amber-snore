@@ -14,11 +14,8 @@ class DetectorConfig {
     this.minEventSec = 0.25,
     this.maxEventSec = 5.0,
     this.hangoverSec = 0.35,
-    this.minIntervalSec = 1.5,
     this.mergeGapSec = 0.5,
-    this.maxIntervalSec = 12.0,
-    this.maxIntervalRatio = 2.5,
-    this.minRhythmEvents = 3,
+    this.mergeWithinSec = 1.5,
     this.calibrationSec = 3.0,
     this.baselineWindowSec = 60,
     this.baselinePercentile = 0.1,
@@ -46,19 +43,11 @@ class DetectorConfig {
   /// Quiet time needed before a sound is considered finished.
   final double hangoverSec;
 
-  /// Snores follow breathing: time between consecutive snores.
-  final double minIntervalSec;
-
-  /// A sound starting this soon after the previous one ended is treated as
-  /// its continuation, never as a separate snore.
+  /// A sound starting this soon after the previous one ended, and within
+  /// [mergeWithinSec] of its start, is treated as its continuation, never as
+  /// a separate snore. (After a long sound, a quick new one is a new sound.)
   final double mergeGapSec;
-  final double maxIntervalSec;
-
-  /// Longest/shortest interval allowed in a rhythmic run.
-  final double maxIntervalRatio;
-
-  /// How many rhythmic sounds in a row are needed to call it snoring.
-  final int minRhythmEvents;
+  final double mergeWithinSec;
 
   /// Initial period used to measure the room's background noise.
   final double calibrationSec;
@@ -77,8 +66,15 @@ enum RejectReason {
   tooShort('too short'),
   tooLong('too long'),
   notLowPitched('not low-pitched'),
+
+  /// No longer given (the rhythm check was dropped); kept so debug nights
+  /// recorded with it still load.
   noRhythm('no breathing rhythm'),
-  sameBreath('same breath as the last sound');
+
+  /// Started within [DetectorConfig.mergeGapSec] of the last sound's end
+  /// (see there): its tail after a brief dip, not a new sound. (Named for the old rule
+  /// that also merged separate sounds in one breath.)
+  sameBreath('tail of the last sound');
 
   const RejectReason(this.label);
   final String label;
@@ -99,7 +95,6 @@ class DetectedEvent {
   final double peakDb;
   final double floorDb;
   final double lowBandRatio;
-  bool confirmed = false;
 
   double get loudnessAboveFloor => peakDb - floorDb;
 }
@@ -111,7 +106,8 @@ class DetectedEvent {
 ///     of the last minute of quiet audio, so snoring doesn't raise it,
 ///  2. finds sounds that rise [DetectorConfig.marginDb] above it (the gate),
 ///  3. keeps those that are snore-length and mostly low-frequency,
-///  4. reports them via [onSnore] once several repeat with a breathing rhythm.
+///  4. reports each one via [onSnore] as soon as it ends. Whether it really
+///     is snoring is left to YAMNet.
 class SnoreDetector {
   SnoreDetector({
     this.config = const DetectorConfig(),
@@ -124,7 +120,8 @@ class SnoreDetector {
 
   final DetectorConfig config;
 
-  /// Called for each sound confirmed as a snore (in chronological order).
+  /// Called for each snore-like sound, in chronological order, as soon as
+  /// it ends.
   void Function(DetectedEvent event)? onSnore;
 
   /// Called for every analysed frame with its level and the current floor.
@@ -154,7 +151,8 @@ class SnoreDetector {
   double _evLowPower = 0;
   double _evTotalPower = 0;
 
-  final List<DetectedEvent> _chain = [];
+  /// The last sound reported.
+  DetectedEvent? _last;
 
   double get frameSec => config.frameSize / config.sampleRate;
 
@@ -184,8 +182,6 @@ class SnoreDetector {
   /// Finishes any sound still in progress (call when recording stops).
   void flush() {
     if (_evStartFrame != null) _finishEvent();
-    _drop(_chain);
-    _chain.clear();
   }
 
   void _processFrame() {
@@ -283,68 +279,17 @@ class SnoreDetector {
     _addCandidate(ev);
   }
 
-  /// Reports chain members that leave without ever being confirmed.
-  void _drop(Iterable<DetectedEvent> events) {
-    for (final e in events) {
-      if (!e.confirmed) onRejected?.call(e, RejectReason.noRhythm);
-    }
-  }
-
   void _addCandidate(DetectedEvent ev) {
-    if (_chain.isNotEmpty) {
-      final gap = ev.startSec - _chain.last.startSec;
-      if (gap < config.minIntervalSec) {
-        // Two sounds in one breath, e.g. a faint breath then the snore.
-        // Keep the louder one, unless this is just the tail of the last
-        // sound after a brief dip.
-        final last = _chain.last;
-        final sinceEnd = ev.startSec - (last.startSec + last.durationSec);
-        if (ev.peakDb <= last.peakDb || sinceEnd < config.mergeGapSec) {
-          onRejected?.call(ev, RejectReason.sameBreath);
-          return;
-        }
-        _chain.removeLast();
-        if (last.confirmed) {
-          // The rhythm is already established: report the louder sound too.
-          ev.confirmed = true;
-          _chain.add(ev);
-          onSnore?.call(ev);
-          return;
-        }
-        onRejected?.call(last, RejectReason.sameBreath);
-      }
-      if (gap > config.maxIntervalSec) {
-        _drop(_chain);
-        _chain.clear();
-      }
-    }
-    _chain.add(ev);
-
-    final need = config.minRhythmEvents;
-    if (_chain.length < need) return;
-
-    // The last `need` sounds must be reasonably evenly spaced.
-    final recent = _chain.sublist(_chain.length - need);
-    var minGap = double.infinity;
-    var maxGap = 0.0;
-    for (var i = 1; i < recent.length; i++) {
-      final g = recent[i].startSec - recent[i - 1].startSec;
-      minGap = math.min(minGap, g);
-      maxGap = math.max(maxGap, g);
-    }
-    if (need > 2 && maxGap / minGap > config.maxIntervalRatio) {
-      _drop([_chain.removeAt(0)]);
+    // The tail of the last sound after a brief dip is not a new one.
+    final last = _last;
+    if (last != null &&
+        ev.startSec - last.startSec < config.mergeWithinSec &&
+        ev.startSec - (last.startSec + last.durationSec) < config.mergeGapSec) {
+      onRejected?.call(ev, RejectReason.sameBreath);
       return;
     }
-
-    for (final e in _chain) {
-      if (!e.confirmed) {
-        e.confirmed = true;
-        onSnore?.call(e);
-      }
-    }
-    // Keep enough history so the next rhythmic sound confirms immediately.
-    _chain.removeRange(0, _chain.length - (need - 1));
+    _last = ev;
+    onSnore?.call(ev);
   }
 }
 

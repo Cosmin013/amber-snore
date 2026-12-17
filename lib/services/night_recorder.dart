@@ -35,8 +35,8 @@ class NightRecorder extends ChangeNotifier {
   static const minSecondsBetweenClips = 300;
   static const maxClipsPerNight = 40;
 
-  /// Audio kept in memory: enough for a clip, and for the oldest sound in a
-  /// rhythm run when the detector confirms it (up to ~30 s later).
+  /// Audio kept in memory: enough for a clip, and for a sound when the
+  /// detector reports it (a few seconds after it started).
   static const bufferSeconds = 45;
 
   static const _recordConfig = RecordConfig(
@@ -418,17 +418,15 @@ class NightRecorder extends ChangeNotifier {
       loudnessDb: e.loudnessAboveFloor,
       snoringScore: score,
     );
-    // Checks can finish out of order; keep events sorted by time.
-    var i = s.events.length;
-    while (i > 0 && s.events[i - 1].offsetSec > event.offsetSec) {
-      i--;
-    }
-    s.events.insert(i, event);
+    // Positives within a second of each other are one snore, which already
+    // had its chance at a clip.
+    final isNew = s.addSnore(event);
     lastSnoreAt = DateTime.now();
 
     final nowSec = _detector!.elapsedSec;
     final last = _lastClipSec;
-    if (s.clips.length < maxClipsPerNight &&
+    if (isNew &&
+        s.clips.length < maxClipsPerNight &&
         (last == null || nowSec - last >= minSecondsBetweenClips)) {
       _lastClipSec = nowSec;
       unawaited(_saveClip(s, nowSec));
