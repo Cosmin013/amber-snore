@@ -162,15 +162,23 @@ class NightDebugLog {
     if (_failed) return;
     try {
       await _wav.flush();
-      await File('${_dir.path}/$_levelsFile')
-          .writeAsBytes(Float32List.fromList(_levels).buffer.asUint8List());
+      await _replace(
+          _levelsFile, Float32List.fromList(_levels).buffer.asUint8List());
       final sorted = [..._events]
         ..sort((a, b) => a.startSec.compareTo(b.startSec));
-      await File('${_dir.path}/$_eventsFile')
-          .writeAsString(jsonEncode([for (final e in sorted) e.toJson()]));
+      await _replace(_eventsFile,
+          utf8.encode(jsonEncode([for (final e in sorted) e.toJson()])));
     } catch (e) {
       _fail(e);
     }
+  }
+
+  /// Writes a file in full, then swaps it in, so a crash mid-write leaves
+  /// the previous version rather than half a file.
+  Future<void> _replace(String name, List<int> bytes) async {
+    final tmp = File('${_dir.path}/$name.tmp');
+    await tmp.writeAsBytes(bytes, flush: true);
+    await tmp.rename('${_dir.path}/$name');
   }
 
   Future<void> close() async {
@@ -212,27 +220,39 @@ class NightDebugData {
   int get audioBytes => audio?.lengthSync() ?? 0;
 
   /// Loads the debug data in [dir], or null if it was not a debug night.
+  /// Each file loads on its own: a damaged one only leaves its part empty.
   static Future<NightDebugData?> load(Directory dir) async {
+    final levelsFile = File('${dir.path}/$_levelsFile');
+    if (!await levelsFile.exists()) return null;
+    final audio = File('${dir.path}/$_audioFile');
+    return NightDebugData._(
+      dir,
+      await _read(levelsFile, Float32List(0), (bytes) {
+        // Copy, so the floats are aligned whatever the read buffer was.
+        final whole = bytes.length - bytes.length % 4;
+        return Uint8List.fromList(bytes.sublist(0, whole))
+            .buffer
+            .asFloat32List();
+      }),
+      await _read(
+          File('${dir.path}/$_eventsFile'),
+          <DebugEvent>[],
+          (bytes) => [
+                for (final j in jsonDecode(utf8.decode(bytes)) as List<dynamic>)
+                  DebugEvent.fromJson(j as Map<String, dynamic>)
+              ]),
+      await audio.exists() ? audio : null,
+    );
+  }
+
+  static Future<T> _read<T>(
+      File f, T empty, T Function(Uint8List bytes) parse) async {
     try {
-      final levelsFile = File('${dir.path}/$_levelsFile');
-      if (!await levelsFile.exists()) return null;
-      final bytes = await levelsFile.readAsBytes();
-      final levels = Float32List.fromList(
-          bytes.buffer.asFloat32List(bytes.offsetInBytes, bytes.length ~/ 4));
-      final eventsFile = File('${dir.path}/$_eventsFile');
-      final events = await eventsFile.exists()
-          ? [
-              for (final j in jsonDecode(await eventsFile.readAsString())
-                  as List<dynamic>)
-                DebugEvent.fromJson(j as Map<String, dynamic>)
-            ]
-          : <DebugEvent>[];
-      final audio = File('${dir.path}/$_audioFile');
-      return NightDebugData._(
-          dir, levels, events, await audio.exists() ? audio : null);
+      if (!await f.exists()) return empty;
+      return parse(await f.readAsBytes());
     } catch (e) {
-      debugPrint('Could not read debug data: $e');
-      return null;
+      debugPrint('Could not read ${f.path}: $e');
+      return empty;
     }
   }
 }

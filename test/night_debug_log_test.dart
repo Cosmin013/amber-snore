@@ -55,6 +55,23 @@ void main() {
     expect(await data.audio!.length(), 44 + 56000 * 2);
   });
 
+  test('a damaged events file still leaves the loudness graph', () async {
+    final log = (await NightDebugLog.open(dir, rate))!;
+    for (var i = 0; i * frameSec < 2; i++) {
+      log.addFrame(-40, -55, frameSec);
+    }
+    log.addEvent(DebugEvent.checked(sound(0.5), counted: true));
+    await log.close();
+    expect(dir.listSync().where((f) => f.path.endsWith('.tmp')), isEmpty);
+
+    // As if the app was killed halfway through writing it.
+    await File('${dir.path}/events.json').writeAsString('[{"t": 0.5, "d"');
+    final data = (await NightDebugData.load(dir))!;
+    expect(data.bins, 2);
+    expect(data.events, isEmpty);
+    expect(data.audio, isNotNull);
+  });
+
   test('a folder without a log is not a debug night', () async {
     expect(await NightDebugData.load(dir), isNull);
   });
