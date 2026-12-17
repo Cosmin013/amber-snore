@@ -12,6 +12,8 @@ import '../audio/snore_detector.dart';
 import '../audio/wav.dart';
 import '../audio/yamnet_classifier.dart';
 import '../models/sleep_session.dart';
+import 'debug_mode.dart';
+import 'night_debug_log.dart';
 import 'night_service.dart';
 import 'session_store.dart';
 
@@ -41,6 +43,7 @@ class NightRecorder extends ChangeNotifier {
   _RingBuffer? _ring;
   Timer? _autosave;
   YamnetClassifier? _yamnet;
+  NightDebugLog? _debug;
   Sensitivity _sensitivity = Sensitivity.medium;
   final Set<Future<void>> _checks = {};
   int? _pendingByte;
@@ -55,6 +58,9 @@ class NightRecorder extends ChangeNotifier {
 
   bool get isRecording => _sub != null;
   bool get calibrating => _detector?.noiseFloorDb == null;
+
+  /// Whether this night is also recording all audio for debugging.
+  bool get debugRecording => _debug != null;
   int get snoreCount => session?.events.length ?? 0;
 
   /// Returns false if microphone permission was refused.
@@ -82,7 +88,12 @@ class NightRecorder extends ChangeNotifier {
       ),
       onSnore: _onSnore,
       onFrame: _onFrame,
+      onRejected: (e, r) =>
+          _debug?.addEvent(DebugEvent.from(e, DebugOutcome.fromReject(r))),
     );
+    _debug = DebugMode.enabled.value
+        ? await NightDebugLog.open(s.id, sampleRate)
+        : null;
 
     // Keeps the microphone (and CPU) running with the screen locked.
     await NightService.start();
@@ -99,6 +110,8 @@ class NightRecorder extends ChangeNotifier {
       ));
     } catch (_) {
       await NightService.stop();
+      await _debug?.close();
+      _debug = null;
       rethrow;
     }
     _sub = stream.listen(
@@ -108,7 +121,10 @@ class NightRecorder extends ChangeNotifier {
 
     await WakelockPlus.enable();
     await _store.save(s);
-    _autosave = Timer.periodic(const Duration(minutes: 1), (_) => _save());
+    _autosave = Timer.periodic(const Duration(minutes: 1), (_) {
+      _save();
+      _debug?.flush();
+    });
     _notify(force: true);
     return true;
   }
@@ -127,6 +143,8 @@ class NightRecorder extends ChangeNotifier {
     }
     _detector?.flush();
     await Future.wait([..._checks]);
+    await _debug?.close();
+    _debug = null;
     await WakelockPlus.disable();
     await NightService.stop();
     await _save();
@@ -138,6 +156,7 @@ class NightRecorder extends ChangeNotifier {
     final samples = _decode(data);
     if (samples.isEmpty) return;
     _ring!.add(samples);
+    _debug?.addSamples(samples);
     _detector!.addSamples(samples);
   }
 
@@ -162,6 +181,7 @@ class NightRecorder extends ChangeNotifier {
   }
 
   void _onFrame(double db, double floor) {
+    _debug?.addFrame(db, floor, _detector!.frameSec);
     levelDb = db;
     floorDb = floor;
     _notify();
@@ -172,6 +192,7 @@ class NightRecorder extends ChangeNotifier {
     if (s == null) return;
     final yamnet = _yamnet;
     if (yamnet == null) {
+      _debug?.addEvent(DebugEvent.from(e, DebugOutcome.counted));
       _addSnore(s, e, null);
       return;
     }
@@ -184,7 +205,11 @@ class NightRecorder extends ChangeNotifier {
     final check = () async {
       try {
         final score = await yamnet.snoringScore(audio);
-        if (score >= minScore && identical(session, s)) {
+        final counted = score >= minScore;
+        _debug?.addEvent(DebugEvent.from(
+            e, counted ? DebugOutcome.counted : DebugOutcome.yamnetRejected,
+            yamnetScore: score));
+        if (counted && identical(session, s)) {
           _addSnore(s, e, score);
         }
       } catch (err) {

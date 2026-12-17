@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/sleep_session.dart';
+import '../services/debug_mode.dart';
 import '../services/session_store.dart';
 import '../theme.dart';
 import '../util/format.dart';
@@ -29,6 +30,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Sensitivity _sensitivity = Sensitivity.medium;
   SleepSession? _latest;
   bool _loaded = false;
+
+  // Hidden debug toggle: 7 quick taps on the logo.
+  int _logoTaps = 0;
+  DateTime _lastLogoTap = DateTime(0);
 
   @override
   void initState() {
@@ -64,6 +69,26 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _onLogoTap() async {
+    final now = DateTime.now();
+    _logoTaps =
+        now.difference(_lastLogoTap).inMilliseconds < 600 ? _logoTaps + 1 : 1;
+    _lastLogoTap = now;
+    if (_logoTaps < 7) return;
+    _logoTaps = 0;
+    final on = !DebugMode.enabled.value;
+    await DebugMode.set(on);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(on
+            ? 'Debug mode on. Nights now record all audio '
+                '(about 115 MB per hour) and a loudness log.'
+            : 'Debug mode off'),
+      ));
+  }
+
   Future<void> _openSettings() async {
     final picked = await showModalBottomSheet<Sensitivity>(
       context: context,
@@ -89,7 +114,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const AmberWordmark(),
+                      GestureDetector(
+                        onTap: _onLogoTap,
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        child: const AmberWordmark(),
+                      ),
                       IconButton(
                         tooltip: 'Settings',
                         onPressed: _openSettings,
@@ -386,6 +416,31 @@ class _SettingsSheetState extends State<_SettingsSheet> {
               ),
             ),
             const Divider(height: 1),
+            // Only shown once debug mode was turned on from the logo.
+            ValueListenableBuilder(
+              valueListenable: DebugMode.enabled,
+              builder: (context, on, _) => !on
+                  ? const SizedBox.shrink()
+                  : Column(children: [
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: on,
+                        onChanged: (v) => DebugMode.set(v),
+                        secondary: const Icon(Icons.bug_report_outlined,
+                            color: AmberColors.accent),
+                        title: const Text('Debug mode',
+                            style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: AmberColors.text)),
+                        subtitle: const Text(
+                            'Records whole nights with a loudness graph',
+                            style: TextStyle(
+                                fontSize: 13, color: AmberColors.textMuted)),
+                      ),
+                      const Divider(height: 1),
+                    ]),
+            ),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: () => Navigator.pop(context, _value),

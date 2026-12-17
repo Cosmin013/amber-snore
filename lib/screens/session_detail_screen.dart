@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/sleep_session.dart';
 import '../services/clip_player.dart';
+import '../services/night_debug_log.dart';
 import '../services/session_store.dart';
 import '../theme.dart';
 import '../util/format.dart';
 import '../widgets/amber_background.dart';
 import '../widgets/clip_tile.dart';
 import '../widgets/confirm_delete.dart';
+import '../widgets/night_debug_section.dart';
 import '../widgets/snore_timeline.dart';
 
 /// Night recap: one night's stats, its chart and its saved clips.
@@ -28,9 +30,15 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   final _store = SessionStore.instance;
   bool _showAllClips = false;
 
+  /// Full-night recording and loudness log, for nights recorded in debug mode.
+  NightDebugData? _debug;
+
   @override
   void initState() {
     super.initState();
+    NightDebugData.load(widget.session.id).then((d) {
+      if (mounted && d != null) setState(() => _debug = d);
+    });
     // Clip deletions change the session in place.
     _store.changes.addListener(_refresh);
   }
@@ -178,6 +186,10 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                       ],
                     ),
                   ),
+                  if (_debug case final debug?) ...[
+                    const SizedBox(height: 12),
+                    NightDebugSection(session: s, data: debug),
+                  ],
                   const SizedBox(height: 24),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.baseline,

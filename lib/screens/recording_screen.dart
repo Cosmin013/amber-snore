@@ -236,7 +236,10 @@ class _RecordingScreenState extends State<RecordingScreen> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'Recording for ${fmtDuration(elapsed)}',
+                  r.debugRecording
+                      ? 'Recording for ${fmtDuration(elapsed)} · debug: '
+                          'saving all audio'
+                      : 'Recording for ${fmtDuration(elapsed)}',
                   style: const TextStyle(
                       fontSize: 13, color: AmberColors.textMuted),
                 ),

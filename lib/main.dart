@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'audio/yamnet_classifier.dart';
 import 'screens/app_shell.dart';
+import 'services/debug_mode.dart';
 import 'services/tip_jar.dart';
 import 'theme.dart';
 
@@ -16,6 +17,7 @@ void main() {
   YamnetClassifier.shared()
       .timeout(const Duration(seconds: 4), onTimeout: () => null)
       .whenComplete(FlutterNativeSplash.remove);
+  DebugMode.load();
   // Dark app: light status bar icons over a see-through system bar.
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/sleep_session.dart';
+import 'night_debug_log.dart';
 
 /// Saves nights and snore clips in the app's private storage on the device.
 /// Nothing is uploaded anywhere.
@@ -86,6 +87,7 @@ class SessionStore {
       final f = File(await clipPath(clip));
       if (await f.exists()) await f.delete();
     }
+    await NightDebugData.delete(s.id);
     changes.value++;
   }
 }
