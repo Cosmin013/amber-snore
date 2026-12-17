@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'audio/yamnet_classifier.dart';
 import 'screens/app_shell.dart';
 import 'services/debug_mode.dart';
-import 'services/tip_jar.dart';
 import 'theme.dart';
 
 void main() {
@@ -26,13 +24,8 @@ void main() {
     systemNavigationBarColor: Colors.transparent,
     systemNavigationBarIconBrightness: Brightness.light,
   ));
-  // Store billing exists only on Android and iOS. Listen for tip purchases
-  // from the start so ones that finish later are still completed.
-  if (!kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS)) {
-    TipJar.instance.start();
-  }
+  // Store billing (tips) starts only when the Support page opens, so the
+  // app doesn't contact the store otherwise.
   runApp(const SnoreApp());
 }
 

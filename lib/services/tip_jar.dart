@@ -60,8 +60,10 @@ class TipJar extends ChangeNotifier {
   /// Last purchase problem to show the user, if any.
   String? error;
 
-  /// Starts listening for purchase updates. Call once at app start so tips
-  /// that finish later (e.g. pending payments) are still completed.
+  /// Starts listening for purchase updates. Called when the Support page
+  /// opens (not at app start, so the store is only contacted when someone
+  /// wants to tip). A tip still pending when the app closes is completed the
+  /// next time the page opens; the store refunds one left for 3 days.
   void start() {
     _sub ??= _store.purchaseStream.listen(
       _onPurchases,
