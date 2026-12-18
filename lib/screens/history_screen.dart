@@ -7,7 +7,6 @@ import '../theme.dart';
 import '../util/format.dart';
 import '../widgets/amber_background.dart';
 import '../widgets/clip_tile.dart';
-import '../widgets/confirm_delete.dart';
 import '../widgets/mini_bars.dart';
 import 'session_detail_screen.dart';
 
@@ -60,20 +59,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  Future<void> _deleteAllClips(List<_Night> nights) async {
-    final count = nights.fold(0, (n, night) => n + night.session.clips.length);
-    if (!await confirmDelete(context,
-        title: 'Delete all clips?',
-        message: 'All $count ${count == 1 ? 'recording' : 'recordings'} '
-            'will be removed from this device, including ones marked '
-            '“Not a snore”. Your nights and their stats stay.',
-        action: 'Delete all')) {
-      return;
-    }
-    await _player.stop();
-    await _store.deleteAllClips([for (final n in nights) n.session]);
-  }
-
   @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
@@ -105,35 +90,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           color: AmberColors.accent,
                           height: 44 / 36,
                           letterSpacing: -0.5)),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          switch (nights.length) {
-                            0 => 'No nights yet',
-                            1 => 'Your first night',
-                            < 7 => 'Last ${nights.length} nights',
-                            _ => 'Last 7 nights',
-                          },
-                          style: const TextStyle(
-                              fontSize: 14,
-                              height: 20 / 14,
-                              color: AmberColors.textMuted),
-                        ),
-                      ),
-                      if (nights.any((n) => n.session.clips.isNotEmpty))
-                        TextButton.icon(
-                          onPressed: () => _deleteAllClips(nights),
-                          style: TextButton.styleFrom(
-                            foregroundColor: AmberColors.textMuted,
-                            textStyle: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w600),
-                          ),
-                          icon:
-                              const Icon(Icons.delete_sweep_outlined, size: 18),
-                          label: const Text('Delete all clips'),
-                        ),
-                    ],
+                  Text(
+                    switch (nights.length) {
+                      0 => 'No nights yet',
+                      1 => 'Your first night',
+                      < 7 => 'Last ${nights.length} nights',
+                      _ => 'Last 7 nights',
+                    },
+                    style: const TextStyle(
+                        fontSize: 14,
+                        height: 20 / 14,
+                        color: AmberColors.textMuted),
                   ),
                   if (nights.isEmpty)
                     const Padding(
@@ -289,19 +256,23 @@ class _NightSection extends StatelessWidget {
                 player: player,
               ),
             ),
-        if (more > 0)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: onOpen,
-              style: TextButton.styleFrom(
-                foregroundColor: AmberColors.accent,
-                padding: EdgeInsets.zero,
-                textStyle:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-              child: Text('All $count →'),
-            ),
+        if (clips.isNotEmpty)
+          Row(
+            children: [
+              if (more > 0)
+                TextButton(
+                  onPressed: onOpen,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AmberColors.accent,
+                    padding: EdgeInsets.zero,
+                    textStyle: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  child: Text('All $count →'),
+                ),
+              const Spacer(),
+              DeleteNightClipsButton(session: s, player: player),
+            ],
           ),
         if (showClipNote && shown.isNotEmpty)
           const Padding(

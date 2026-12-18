@@ -7,6 +7,47 @@ import '../theme.dart';
 import '../util/format.dart';
 import 'confirm_delete.dart';
 
+/// A "Delete all clips" button for one night. Asks first, then deletes the
+/// night's clips and their audio; the night and its stats stay.
+class DeleteNightClipsButton extends StatelessWidget {
+  const DeleteNightClipsButton({
+    super.key,
+    required this.session,
+    required this.player,
+  });
+
+  final SleepSession session;
+  final ClipPlayer player;
+
+  Future<void> _delete(BuildContext context) async {
+    final count = session.clips.length;
+    if (!await confirmDelete(context,
+        title: 'Delete all clips?',
+        message: 'This night’s $count '
+            '${count == 1 ? 'recording' : 'recordings'} will be removed from '
+            'this device, including ones marked “Not a snore”. The night '
+            'and its stats stay.',
+        action: 'Delete all')) {
+      return;
+    }
+    if (session.clips.any(player.isCurrent)) await player.stop();
+    await SessionStore.instance.deleteAllClips(session);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextButton.icon(
+      onPressed: () => _delete(context),
+      style: TextButton.styleFrom(
+        foregroundColor: AmberColors.textMuted,
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+      label: const Text('Delete all clips'),
+    );
+  }
+}
+
 /// One saved snore clip: play/pause, time and length, "Not a snore" and
 /// delete. A clip marked "Not a snore" is greyed out but can still be
 /// played, and unmarked.

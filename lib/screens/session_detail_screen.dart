@@ -231,6 +231,12 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                           player: _player,
                         ),
                       ),
+                  if (clips.isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child:
+                          DeleteNightClipsButton(session: s, player: _player),
+                    ),
                   if (clips.length > shown.length)
                     TextButton(
                       onPressed: () => setState(() => _showAllClips = true),
