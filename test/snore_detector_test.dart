@@ -52,6 +52,22 @@ void main() {
     }
   });
 
+  test('reports the longest snore within maxReportDelaySec of its start', () {
+    final d = SnoreDetector();
+    // Just short of the longest sound still reported.
+    final len = d.config.maxEventSec - 0.05;
+    final audio = synth(20, (t) => inBurst(t, 6, 100, len) ? snoreTone(t) : 0);
+    double? reportedAtSec;
+    d.onSnore = (_) => reportedAtSec ??= d.elapsedSec;
+    for (var i = 0; i < audio.length; i += 1234) {
+      d.addSamples(
+          Int16List.sublistView(audio, i, min(i + 1234, audio.length)));
+    }
+    expect(reportedAtSec, isNotNull);
+    expect(reportedAtSec! - 6, lessThanOrEqualTo(d.maxReportDelaySec));
+    expect(reportedAtSec! - 6, greaterThan(d.maxReportDelaySec - 0.3));
+  });
+
   test('ignores high-pitched sounds', () {
     final audio = synth(40, (t) => inBurst(t, 5, 4, 1.2) ? speechTone(t) : 0);
     expect(run(audio), isEmpty);

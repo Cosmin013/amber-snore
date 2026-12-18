@@ -156,6 +156,12 @@ class SnoreDetector {
 
   double get frameSec => config.frameSize / config.sampleRate;
 
+  /// The longest a snore can take, from its start, to reach [onSnore]: it
+  /// lasts at most [DetectorConfig.maxEventSec], then needs
+  /// [DetectorConfig.hangoverSec] of quiet, measured in whole frames.
+  double get maxReportDelaySec =>
+      config.maxEventSec + config.hangoverSec + 2 * frameSec;
+
   /// Seconds of audio analysed so far.
   double get elapsedSec => _framesProcessed * frameSec;
 

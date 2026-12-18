@@ -491,11 +491,10 @@ class NightRecorder extends ChangeNotifier {
     final open = _openClip, ring = _ring, d = _detector;
     if (open == null || ring == null || d == null) return;
     _writeClip(open, ring);
-    final reportDelay = d.config.maxEventSec + d.config.hangoverSec + 0.5;
     if (open.writtenTo >= open.targetTo &&
         _checks.isEmpty &&
         d.elapsedSec - open.lastSnoreEndSec >
-            SleepSession.episodeGapSec + reportDelay) {
+            SleepSession.episodeGapSec + d.maxReportDelaySec) {
       _closeClip();
     }
   }
