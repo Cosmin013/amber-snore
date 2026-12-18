@@ -5,6 +5,7 @@ import '../services/clip_player.dart';
 import '../services/session_store.dart';
 import '../theme.dart';
 import '../util/format.dart';
+import 'confirm_delete.dart';
 
 /// One saved snore clip: play/pause, time and length, "Not a snore" and
 /// delete. Clips marked as not snoring are shown greyed out.
@@ -124,8 +125,8 @@ class ClipTile extends StatelessWidget {
   }
 }
 
-/// Removes a clip right away and offers Undo; the audio file is deleted once
-/// the message goes away without Undo.
+/// After confirmation, removes a clip and offers Undo; the audio file is
+/// deleted once the message goes away without Undo.
 Future<void> deleteClipWithUndo(
   BuildContext context,
   SleepSession session,
@@ -134,6 +135,7 @@ Future<void> deleteClipWithUndo(
 ) async {
   final store = SessionStore.instance;
   final messenger = ScaffoldMessenger.of(context);
+  if (!await confirmDeleteClip(context)) return;
   if (player.isCurrent(clip)) await player.stop();
   final index = await store.removeClip(session, clip);
   if (index < 0) return;
