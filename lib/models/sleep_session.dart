@@ -120,6 +120,29 @@ class SnoreClip {
 
 typedef Episode = ({double start, double end});
 
+/// A night's snoring summary. Grouping snores into episodes is the costly
+/// part, so screens compute this once per build and pass it down.
+class NightStats {
+  const NightStats._(this.episodes, this.snoringSeconds, this.percent);
+
+  factory NightStats.of(SleepSession s) {
+    final episodes = s.episodes();
+    final snoring = episodes.fold(0.0, (sum, ep) => sum + (ep.end - ep.start));
+    final total = s.duration.inMilliseconds / 1000;
+    final percent =
+        total <= 0 ? 0.0 : (100 * snoring / total).clamp(0, 100).toDouble();
+    return NightStats._(episodes, snoring, percent);
+  }
+
+  final List<Episode> episodes;
+
+  /// Total time spent in snoring episodes.
+  final double snoringSeconds;
+
+  /// Share of the night spent snoring, 0–100.
+  final double percent;
+}
+
 /// Snoring minutes within one clock hour of the night.
 typedef HourBucket = ({DateTime hour, double minutes});
 
@@ -232,22 +255,12 @@ class SleepSession {
     return out;
   }
 
-  /// Total time spent in snoring episodes.
-  double get snoringSeconds =>
-      episodes().fold(0.0, (sum, ep) => sum + (ep.end - ep.start));
-
-  double get snorePercent {
-    final total = duration.inMilliseconds / 1000;
-    if (total <= 0) return 0;
-    return (100 * snoringSeconds / total).clamp(0, 100).toDouble();
-  }
-
   /// Wall-clock time of a point in the night.
   DateTime timeAt(double offsetSec) =>
       start.add(Duration(milliseconds: (offsetSec * 1000).round()));
 
   /// Snoring minutes for each clock hour the night covers (11 pm, 12 am, …).
-  List<HourBucket> snoreMinutesByHour() {
+  List<HourBucket> snoreMinutesByHour(List<Episode> episodes) {
     final first = DateTime(start.year, start.month, start.day, start.hour);
     final out = <HourBucket>[];
     for (var h = first;
@@ -255,7 +268,7 @@ class SleepSession {
         h = h.add(const Duration(hours: 1))) {
       out.add((hour: h, minutes: 0));
     }
-    for (final ep in episodes()) {
+    for (final ep in episodes) {
       final epStart = timeAt(ep.start), epEnd = timeAt(ep.end);
       for (var i = 0; i < out.length; i++) {
         final hStart = out[i].hour;

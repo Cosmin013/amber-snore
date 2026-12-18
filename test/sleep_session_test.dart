@@ -22,7 +22,8 @@ void main() {
     final events = [
       for (var t = 25 * 60.0; t <= 35 * 60; t += 10) snore(t),
     ];
-    final hours = night(events).snoreMinutesByHour();
+    final s = night(events);
+    final hours = s.snoreMinutesByHour(s.episodes());
     expect([for (final h in hours) h.hour.hour], [23, 0, 1, 2]);
     expect(hours[0].minutes, closeTo(5, 0.05));
     expect(hours[1].minutes, closeTo(5, 0.05));
@@ -120,12 +121,21 @@ void main() {
       second
     ]);
     expect(s.episodes().length, 2);
-    final before = s.snoringSeconds;
+    final before = NightStats.of(s).snoringSeconds;
 
     s.removeSnoresIn(second);
     expect(s.episodes(), [(start: 10.0, end: 20.0)]);
-    expect(s.snoringSeconds, closeTo(before - 10, 1e-9));
+    expect(NightStats.of(s).snoringSeconds, closeTo(before - 10, 1e-9));
     expect(s.events.every((e) => e.offsetSec < 20), isTrue);
+  });
+
+  test('stats: snoring time and share of the night', () {
+    // 2 h 40 min night; one 10 s episode and one 20 s episode.
+    final s = night([snore(100), snore(109), snore(5000), snore(5019)]);
+    final stats = NightStats.of(s);
+    expect(stats.episodes, hasLength(2));
+    expect(stats.snoringSeconds, closeTo(30, 1e-9));
+    expect(stats.percent, closeTo(100 * 30 / (160 * 60), 1e-9));
   });
 
   test('drops the loudness and YAMNet score older nights saved per snore', () {

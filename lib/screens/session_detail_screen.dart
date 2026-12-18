@@ -84,6 +84,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final s = widget.session;
+    final stats = NightStats.of(s);
     final pad = MediaQuery.paddingOf(context);
     final clips = s.clips;
     final shown = _showAllClips
@@ -172,7 +173,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                     ],
                   ),
                   const SizedBox(height: 20),
-                  _StatGrid(session: s),
+                  _StatGrid(stats: stats),
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(16),
@@ -186,7 +187,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                                 fontWeight: FontWeight.w600,
                                 color: AmberColors.text)),
                         const SizedBox(height: 12),
-                        SnoreTimeline(session: s),
+                        SnoreTimeline(session: s, stats: stats),
                       ],
                     ),
                   ),
@@ -253,14 +254,13 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
 
 /// Three tiles in a row: snoring time, share of the night and episodes.
 class _StatGrid extends StatelessWidget {
-  const _StatGrid({required this.session});
+  const _StatGrid({required this.stats});
 
-  final SleepSession session;
+  final NightStats stats;
 
   @override
   Widget build(BuildContext context) {
-    final s = session;
-    final minutes = fmtMinutes(s.snoringSeconds).split(' ');
+    final minutes = fmtMinutes(stats.snoringSeconds).split(' ');
     final tiles = [
       _Stat(
         label: 'Snoring time',
@@ -270,10 +270,10 @@ class _StatGrid extends StatelessWidget {
       ),
       _Stat(
         label: 'Of the night',
-        value: fmtPercent(s.snorePercent),
+        value: fmtPercent(stats.percent),
         unit: '%',
       ),
-      _Stat(label: 'Episodes', value: '${s.episodes().length}'),
+      _Stat(label: 'Episodes', value: '${stats.episodes.length}'),
     ];
     return Row(
       children: [

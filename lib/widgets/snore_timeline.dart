@@ -11,10 +11,17 @@ import '../util/format.dart';
 /// snoring (0–100 %), as an amber line over a filled area, with hour labels
 /// underneath.
 class SnoreTimeline extends StatelessWidget {
-  const SnoreTimeline(
-      {super.key, required this.session, this.chartHeight = 96});
+  const SnoreTimeline({
+    super.key,
+    required this.session,
+    required this.stats,
+    this.chartHeight = 96,
+  });
 
   final SleepSession session;
+
+  /// [session]'s stats, computed by the screen.
+  final NightStats stats;
 
   /// Height of the plot, without the hour labels.
   final double chartHeight;
@@ -43,13 +50,14 @@ class SnoreTimeline extends StatelessWidget {
     }
     if (labels.isEmpty) labels.add((0, fmtTime(context, s.start)));
 
-    final shares = _shares(s, totalSec);
-    final episodes = s.episodes();
+    final episodes = stats.episodes;
+    final shares = _shares(episodes, totalSec);
     final peak = shares.fold(0.0, math.max);
     return Semantics(
       label: episodes.isEmpty
           ? 'No snoring detected'
-          : 'Snoring through the night: ${fmtMinutes(s.snoringSeconds)} in '
+          : 'Snoring through the night: '
+              '${fmtMinutes(stats.snoringSeconds)} in '
               'total, at most ${(peak * 100).round()} percent of any '
               '${fmtMinutes(totalSec / shares.length)} stretch',
       excludeSemantics: true,
@@ -68,12 +76,12 @@ class SnoreTimeline extends StatelessWidget {
     );
   }
 
-  /// Share (0–1) of each stretch of the night covered by snoring episodes.
-  static List<double> _shares(SleepSession s, double totalSec) {
+  /// Share (0–1) of each stretch of the night covered by [episodes].
+  static List<double> _shares(List<Episode> episodes, double totalSec) {
     final n = (totalSec / 60).ceil().clamp(1, maxPoints);
     final size = totalSec / n;
     final out = List<double>.filled(n, 0);
-    for (final ep in s.episodes()) {
+    for (final ep in episodes) {
       final first = (ep.start / size).floor().clamp(0, n - 1);
       final last = (ep.end / size).floor().clamp(0, n - 1);
       for (var b = first; b <= last; b++) {

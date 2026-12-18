@@ -25,7 +25,9 @@ class HistoryScreen extends StatefulWidget {
 class _HistoryScreenState extends State<HistoryScreen> {
   final _store = SessionStore.instance;
   final _player = ClipPlayer();
-  List<SleepSession>? _sessions;
+
+  /// Nights newest first, each with its stats (computed once per load).
+  List<_Night>? _nights;
 
   @override
   void initState() {
@@ -42,8 +44,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Future<void> _load() async {
-    final s = await _store.loadAll();
-    if (mounted) setState(() => _sessions = s);
+    final sessions = await _store.loadAll();
+    final nights = [
+      for (final s in sessions) (session: s, stats: NightStats.of(s)),
+    ];
+    if (mounted) setState(() => _nights = nights);
   }
 
   Future<void> _openSession(SleepSession s) async {
@@ -57,7 +62,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
-    final sessions = _sessions;
+    final nights = _nights;
     return AmberBackground(
       child: Stack(
         children: [
@@ -71,7 +76,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               (diameter: 480, opacity: 0.16),
             ]),
           ),
-          if (sessions == null)
+          if (nights == null)
             const Center(child: CircularProgressIndicator())
           else
             // Content scrolls out of sight below the status bar.
@@ -86,10 +91,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           height: 44 / 36,
                           letterSpacing: -0.5)),
                   Text(
-                    switch (sessions.length) {
+                    switch (nights.length) {
                       0 => 'No nights yet',
                       1 => 'Your first night',
-                      < 7 => 'Last ${sessions.length} nights',
+                      < 7 => 'Last ${nights.length} nights',
                       _ => 'Last 7 nights',
                     },
                     style: const TextStyle(
@@ -97,7 +102,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         height: 20 / 14,
                         color: AmberColors.textMuted),
                   ),
-                  if (sessions.isEmpty)
+                  if (nights.isEmpty)
                     const Padding(
                       padding: EdgeInsets.only(top: 32),
                       child: Text(
@@ -111,12 +116,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     )
                   else ...[
                     const SizedBox(height: 20),
-                    _WeekCard(sessions: sessions.take(7).toList()),
-                    for (var i = 0; i < sessions.length; i++)
+                    _WeekCard(nights: nights.take(7).toList()),
+                    for (var i = 0; i < nights.length; i++)
                       _NightSection(
-                        session: sessions[i],
+                        night: nights[i],
                         player: _player,
-                        onOpen: () => _openSession(sessions[i]),
+                        onOpen: () => _openSession(nights[i].session),
                         showClipNote: i == 0,
                       ),
                   ],
@@ -129,23 +134,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 }
 
+typedef _Night = ({SleepSession session, NightStats stats});
+
 /// Snoring minutes for the latest nights, with the average.
 class _WeekCard extends StatelessWidget {
-  const _WeekCard({required this.sessions});
+  const _WeekCard({required List<_Night> nights}) : _newestFirst = nights;
 
-  /// Newest first.
-  final List<SleepSession> sessions;
+  final List<_Night> _newestFirst;
 
   @override
   Widget build(BuildContext context) {
-    final nights = sessions.reversed.toList();
-    final avgSec =
-        nights.fold(0.0, (sum, s) => sum + s.snoringSeconds) / nights.length;
+    final nights = _newestFirst.reversed.toList();
+    final avgSec = nights.fold(0.0, (sum, n) => sum + n.stats.snoringSeconds) /
+        nights.length;
     final bars = [
       for (var i = 0; i < nights.length; i++)
         (
-          label: fmtWeekdayLetter(nights[i].start),
-          value: nights[i].snoringSeconds / 60,
+          label: fmtWeekdayLetter(nights[i].session.start),
+          value: nights[i].stats.snoringSeconds / 60,
           highlight: i == nights.length - 1,
         ),
     ];
@@ -172,7 +178,8 @@ class _WeekCard extends StatelessWidget {
             gap: 12,
             semanticsLabel: 'Snoring per night: ${[
               for (final n in nights)
-                '${fmtDate(n.start)} ${fmtMinutes(n.snoringSeconds)}'
+                '${fmtDate(n.session.start)} '
+                    '${fmtMinutes(n.stats.snoringSeconds)}'
             ].join(', ')}',
           ),
         ],
@@ -185,20 +192,20 @@ class _WeekCard extends StatelessWidget {
 /// recording order.
 class _NightSection extends StatelessWidget {
   const _NightSection({
-    required this.session,
+    required this.night,
     required this.player,
     required this.onOpen,
     required this.showClipNote,
   });
 
-  final SleepSession session;
+  final _Night night;
   final ClipPlayer player;
   final VoidCallback onOpen;
   final bool showClipNote;
 
   @override
   Widget build(BuildContext context) {
-    final s = session;
+    final s = night.session;
     final clips = s.clips;
     final shown = clips.take(HistoryScreen.clipsPerNight).toList();
     final more = clips.length - shown.length;
@@ -228,7 +235,7 @@ class _NightSection extends StatelessWidget {
                     style: displayStyle(16, weight: FontWeight.w500),
                   ),
                 ),
-                Text('${fmtMinutes(s.snoringSeconds)} · $count',
+                Text('${fmtMinutes(night.stats.snoringSeconds)} · $count',
                     style: const TextStyle(
                         fontSize: 13, color: AmberColors.textMuted)),
               ],

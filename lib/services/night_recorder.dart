@@ -93,6 +93,10 @@ class NightRecorder extends ChangeNotifier {
   bool get isRecording => _active;
   bool get calibrating => _detector?.noiseFloorDb == null;
 
+  /// Snoring episodes so far tonight, kept up to date as snores come in
+  /// (no need to regroup the night's snores on every screen update).
+  int get episodeCount => _clips?.episodeCount ?? 0;
+
   /// Whether this night is also recording all audio for debugging.
   bool get debugRecording => _debug != null;
 
@@ -212,7 +216,7 @@ class NightRecorder extends ChangeNotifier {
     await _clips?.finish();
     await _closeDebug();
     _log?.add('Night stopped after ${session?.duration.inMinutes ?? 0} min, '
-        '${session?.episodes().length ?? 0} episodes');
+        '$episodeCount episodes');
     await _closeLog();
     await WakelockPlus.disable();
     await NightService.stop();

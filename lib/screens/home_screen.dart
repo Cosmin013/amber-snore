@@ -259,19 +259,20 @@ class _LastNight extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = session;
     final recent = DateTime.now().difference(s.end) < const Duration(hours: 20);
-    final snoreSec = s.snoringSeconds;
+    final stats = NightStats.of(s);
+    final snoreSec = stats.snoringSeconds;
     final minutes = snoreSec <= 0
         ? '0'
         : snoreSec < 60
             ? '<1'
             : '${(snoreSec / 60).round()}';
-    final episodes = s.episodes().length;
+    final episodes = stats.episodes.length;
     final details = episodes == 0
         ? 'No snoring heard'
-        : '${fmtPercent(s.snorePercent)}% of the night · $episodes '
+        : '${fmtPercent(stats.percent)}% of the night · $episodes '
             '${episodes == 1 ? 'episode' : 'episodes'}';
 
-    final hours = s.snoreMinutesByHour();
+    final hours = s.snoreMinutesByHour(stats.episodes);
     final peak = hours.fold(0.0, (m, h) => math.max(m, h.minutes));
     final bars = [
       for (final h in hours)
