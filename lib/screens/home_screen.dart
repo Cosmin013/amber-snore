@@ -246,7 +246,8 @@ class _NoNights extends StatelessWidget {
   }
 }
 
-/// Summary of the latest night: snoring minutes and snoring per hour.
+/// Summary of the latest night: snoring minutes, share of the night and
+/// episodes, and snoring minutes in each hour.
 class _LastNight extends StatelessWidget {
   const _LastNight({required this.session, required this.onListen});
 
@@ -263,12 +264,11 @@ class _LastNight extends StatelessWidget {
         : snoreSec < 60
             ? '<1'
             : '${(snoreSec / 60).round()}';
-    final loudest = s.loudestEvent;
-    final clips =
-        '${s.clips.length} ${s.clips.length == 1 ? 'clip' : 'clips'} saved';
-    final details = loudest == null
-        ? 'No snoring heard · $clips'
-        : '$clips · loudest at ${fmtTime(context, s.timeAt(loudest.offsetSec))}';
+    final episodes = s.episodes().length;
+    final details = episodes == 0
+        ? 'No snoring heard'
+        : '${fmtPercent(s.snorePercent)}% of the night · $episodes '
+            '${episodes == 1 ? 'episode' : 'episodes'}';
 
     final hours = s.snoreMinutesByHour();
     final peak = hours.fold(0.0, (m, h) => math.max(m, h.minutes));

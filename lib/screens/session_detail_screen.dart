@@ -80,7 +80,6 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   Widget build(BuildContext context) {
     final s = widget.session;
     final pad = MediaQuery.paddingOf(context);
-    final loudest = s.loudestEvent;
     final clips = s.clipsByTime();
     final shown = _showAllClips
         ? clips
@@ -176,26 +175,11 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            const Expanded(
-                              child: Text('Through the night',
-                                  style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: AmberColors.text)),
-                            ),
-                            if (loudest != null)
-                              Text(
-                                'loudest at '
-                                '${fmtTime(context, s.timeAt(loudest.offsetSec))}',
-                                style: const TextStyle(
-                                    fontSize: 12, color: AmberColors.textMuted),
-                              ),
-                          ],
-                        ),
+                        const Text('Through the night',
+                            style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AmberColors.text)),
                         const SizedBox(height: 12),
                         SnoreTimeline(session: s),
                       ],
@@ -262,8 +246,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   }
 }
 
-/// Six tiles in two columns: snoring time, share of the night, snores,
-/// snores per hour, loudness and episodes.
+/// Three tiles in a row: snoring time, share of the night and episodes.
 class _StatGrid extends StatelessWidget {
   const _StatGrid({required this.session});
 
@@ -273,7 +256,6 @@ class _StatGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = session;
     final minutes = fmtMinutes(s.snoringSeconds).split(' ');
-    final pct = s.snorePercent;
     final tiles = [
       _Stat(
         label: 'Snoring time',
@@ -283,28 +265,19 @@ class _StatGrid extends StatelessWidget {
       ),
       _Stat(
         label: 'Of the night',
-        value: pct > 0 && pct < 10
-            ? pct.toStringAsFixed(1)
-            : pct.toStringAsFixed(0),
+        value: fmtPercent(s.snorePercent),
         unit: '%',
-      ),
-      _Stat(label: 'Snores', value: '${s.events.length}'),
-      _Stat(label: 'Per hour', value: s.eventsPerHour.toStringAsFixed(0)),
-      _Stat(
-        label: 'Loudness',
-        value: s.events.isEmpty ? '–' : ClipLevel.fromDb(s.maxLoudnessDb).label,
       ),
       _Stat(label: 'Episodes', value: '${s.episodes().length}'),
     ];
-    return LayoutBuilder(builder: (context, c) {
-      const gap = 10.0;
-      final w = (c.maxWidth - gap) / 2;
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
-        children: [for (final t in tiles) SizedBox(width: w, child: t)],
-      );
-    });
+    return Row(
+      children: [
+        for (var i = 0; i < tiles.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(child: tiles[i]),
+        ],
+      ],
+    );
   }
 }
 

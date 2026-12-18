@@ -6,13 +6,7 @@ import '../services/session_store.dart';
 import '../theme.dart';
 import '../util/format.dart';
 
-Color clipLevelColor(ClipLevel level) => switch (level) {
-      ClipLevel.loud => AmberColors.accent,
-      ClipLevel.medium => AmberColors.textSoft,
-      ClipLevel.quiet => AmberColors.textMuted,
-    };
-
-/// One saved snore clip: play button, time, length and loudness, delete.
+/// One saved snore clip: play button, time, length, delete.
 class ClipTile extends StatelessWidget {
   const ClipTile({
     super.key,
@@ -39,7 +33,6 @@ class ClipTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final time = fmtTime(context, session.timeAt(clip.offsetSec));
-    final level = session.clipLevel(clip);
     return ListenableBuilder(
       listenable: player,
       builder: (context, _) {
@@ -82,19 +75,10 @@ class ClipTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text.rich(
-                      TextSpan(
-                        style: const TextStyle(
-                            fontSize: 13, color: AmberColors.textMuted),
-                        children: [
-                          TextSpan(
-                              text: '${fmtClipLength(clip.durationSec)} · '),
-                          TextSpan(
-                            text: level.label,
-                            style: TextStyle(color: clipLevelColor(level)),
-                          ),
-                        ],
-                      ),
+                    Text(
+                      fmtClipLength(clip.durationSec),
+                      style: const TextStyle(
+                          fontSize: 13, color: AmberColors.textMuted),
                     ),
                   ],
                 ),

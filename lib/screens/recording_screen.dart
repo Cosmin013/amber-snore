@@ -169,6 +169,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
         session == null ? Duration.zero : now.difference(session.start);
     final last = r.lastSnoreAt;
     final snoringNow = last != null && now.difference(last).inSeconds < 30;
+    final episodes = session?.episodes().length ?? 0;
     final clipSec = (session?.clips ?? const <SnoreClip>[])
         .fold(0.0, (sum, c) => sum + c.durationSec)
         .round();
@@ -187,8 +188,8 @@ class _RecordingScreenState extends State<RecordingScreen> {
             children: [
               Expanded(
                 child: _Counter(
-                  value: '${r.snoreCount}',
-                  label: r.snoreCount == 1 ? 'snore caught' : 'snores caught',
+                  value: '$episodes',
+                  label: episodes == 1 ? 'snoring episode' : 'snoring episodes',
                   color: AmberColors.accent,
                   align: CrossAxisAlignment.start,
                 ),

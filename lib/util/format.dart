@@ -38,6 +38,11 @@ String fmtMinutes(double seconds) {
   return '${(seconds / 60).round()} min';
 }
 
+/// Share of the night as a number without the % sign: one decimal below
+/// 10 % (e.g. "2.5"), whole numbers above ("23").
+String fmtPercent(double pct) =>
+    pct > 0 && pct < 10 ? pct.toStringAsFixed(1) : pct.toStringAsFixed(0);
+
 /// Clip length as m:ss, e.g. "0:12" or "4:05".
 String fmtClipLength(double seconds) {
   final s = seconds.round();

@@ -109,7 +109,6 @@ class NightRecorder extends ChangeNotifier {
 
   /// Whether this night is also recording all audio for debugging.
   bool get debugRecording => _debug != null;
-  int get snoreCount => session?.events.length ?? 0;
 
   /// Returns false if microphone permission was refused.
   Future<bool> start(Sensitivity sensitivity) async {
@@ -222,7 +221,7 @@ class NightRecorder extends ChangeNotifier {
     await Future.wait([..._clipWrites]);
     await _closeDebug();
     _log?.add('Night stopped after ${session?.duration.inMinutes ?? 0} min, '
-        '$snoreCount snores');
+        '${session?.episodes().length ?? 0} episodes');
     await _closeLog();
     await WakelockPlus.disable();
     await NightService.stop();

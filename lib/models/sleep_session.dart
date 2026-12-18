@@ -134,22 +134,6 @@ class SnoreClip {
 
 typedef Episode = ({double start, double end});
 
-/// How loud the snoring in a clip was, above the room's background noise.
-enum ClipLevel {
-  quiet('Quiet'),
-  medium('Medium'),
-  loud('Loud');
-
-  const ClipLevel(this.label);
-  final String label;
-
-  static ClipLevel fromDb(double db) => db >= 25
-      ? ClipLevel.loud
-      : db >= 15
-          ? ClipLevel.medium
-          : ClipLevel.quiet;
-}
-
 /// Snoring minutes within one clock hour of the night.
 typedef HourBucket = ({DateTime hour, double minutes});
 
@@ -242,36 +226,9 @@ class SleepSession {
     return (100 * snoringSeconds / total).clamp(0, 100).toDouble();
   }
 
-  double get eventsPerHour {
-    final hours = duration.inSeconds / 3600;
-    return hours < 1 / 60 ? 0 : events.length / hours;
-  }
-
-  double get maxLoudnessDb =>
-      events.isEmpty ? 0 : events.map((e) => e.loudnessDb).reduce(math.max);
-
   /// Wall-clock time of a point in the night.
   DateTime timeAt(double offsetSec) =>
       start.add(Duration(milliseconds: (offsetSec * 1000).round()));
-
-  SnoreEvent? get loudestEvent => events.isEmpty
-      ? null
-      : events.reduce((a, b) => b.loudnessDb > a.loudnessDb ? b : a);
-
-  /// Loudest snore inside [clip], in dB above the room's noise.
-  double clipLoudnessDb(SnoreClip clip) {
-    final from = clip.offsetSec;
-    final to = clip.endSec;
-    var best = 0.0;
-    for (final e in events) {
-      if (e.offsetSec + e.durationSec >= from && e.offsetSec <= to) {
-        best = math.max(best, e.loudnessDb);
-      }
-    }
-    return best;
-  }
-
-  ClipLevel clipLevel(SnoreClip clip) => ClipLevel.fromDb(clipLoudnessDb(clip));
 
   /// Clips in the order they were recorded (earliest first), whatever order
   /// they were saved or loaded in.

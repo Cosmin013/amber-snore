@@ -29,18 +29,6 @@ void main() {
     expect(hours[2].minutes, 0);
   });
 
-  test('rates clips by their loudest snore', () {
-    final quiet = SnoreClip(fileName: 'a', offsetSec: 100, durationSec: 12);
-    final loud = SnoreClip(fileName: 'b', offsetSec: 1000, durationSec: 12);
-    final s = night(
-      [snore(105, db: 10), snore(1005, db: 30), snore(2000, db: 40)],
-      [quiet, loud],
-    );
-    expect(s.clipLevel(quiet), ClipLevel.quiet);
-    expect(s.clipLevel(loud), ClipLevel.loud);
-    expect(s.loudestEvent!.offsetSec, 2000);
-  });
-
   test('lists clips by recording time, whatever order they were saved in', () {
     final late =
         SnoreClip(fileName: '1_10.wav', offsetSec: 5000, durationSec: 12);
