@@ -82,6 +82,7 @@ class SnoreClip {
     required this.fileName,
     required this.offsetSec,
     required this.durationSec,
+    this.notSnore = false,
   });
 
   /// Length of clips saved before each clip covered a whole episode (they
@@ -97,6 +98,10 @@ class SnoreClip {
   /// Length of the recording, in seconds.
   final double durationSec;
 
+  /// Marked by the user as not snoring. The recording is kept, but the
+  /// snores heard during it don't count in the night's stats.
+  final bool notSnore;
+
   double get endSec => offsetSec + durationSec;
 
   /// Whether the snore [e] happened during this clip.
@@ -106,15 +111,28 @@ class SnoreClip {
         fileName: fileName,
         offsetSec: offsetSec,
         durationSec: durationSec,
+        notSnore: notSnore,
       );
 
-  Map<String, dynamic> toJson() =>
-      {'f': fileName, 'o': offsetSec, 'd': durationSec};
+  SnoreClip withNotSnore(bool notSnore) => SnoreClip(
+        fileName: fileName,
+        offsetSec: offsetSec,
+        durationSec: durationSec,
+        notSnore: notSnore,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'f': fileName,
+        'o': offsetSec,
+        'd': durationSec,
+        if (notSnore) 'notSnore': true,
+      };
 
   factory SnoreClip.fromJson(Map<String, dynamic> j) => SnoreClip(
         fileName: j['f'] as String,
         offsetSec: (j['o'] as num).toDouble(),
         durationSec: (j['d'] as num?)?.toDouble() ?? legacyLengthSec,
+        notSnore: j['notSnore'] == true,
       );
 }
 
@@ -220,14 +238,10 @@ class SleepSession {
     return isNew;
   }
 
-  /// Removes the snores heard during [clip], for a clip the user says isn't
-  /// snoring: they no longer count in the night's stats.
-  void removeSnoresIn(SnoreClip clip) => _events.removeWhere(clip.covers);
-
   /// Adds [clip], or replaces the clip with the same file name (a clip
-  /// still growing while its episode is recorded).
+  /// still growing while its episode is recorded, or one being marked).
   void putClip(SnoreClip clip) {
-    removeClip(clip.fileName);
+    _clips.removeWhere((c) => c.fileName == clip.fileName);
     var i = _clips.length;
     while (i > 0 && _clips[i - 1].offsetSec > clip.offsetSec) {
       i--;
@@ -235,15 +249,24 @@ class SleepSession {
     _clips.insert(i, clip);
   }
 
-  /// Removes the clip saved as [fileName], if the night has it.
-  void removeClip(String fileName) =>
-      _clips.removeWhere((c) => c.fileName == fileName);
+  /// Removes the clip saved as [fileName], if the night has it. The snores
+  /// heard during a clip marked [SnoreClip.notSnore] go with it, so they
+  /// stay out of the stats; other clips' snores keep counting.
+  void removeClip(String fileName) {
+    for (final c in _clips.where((c) => c.fileName == fileName).toList()) {
+      if (c.notSnore) _events.removeWhere(c.covers);
+      _clips.remove(c);
+    }
+  }
 
-  /// Snores grouped into episodes (see [sameEpisode]). Snoring time, share
-  /// of the night and the hourly chart all come from these.
+  /// Snores grouped into episodes (see [sameEpisode]), leaving out snores
+  /// heard during clips marked [SnoreClip.notSnore]. Snoring time, share of
+  /// the night and the charts all come from these.
   List<Episode> episodes() {
+    final notSnore = _clips.where((c) => c.notSnore).toList();
     final out = <Episode>[];
     for (final e in _events) {
+      if (notSnore.any((c) => c.covers(e))) continue;
       final eEnd = e.offsetSec + e.durationSec;
       if (out.isNotEmpty && sameEpisode(out.last.end, e.offsetSec)) {
         out[out.length - 1] =

@@ -109,24 +109,51 @@ void main() {
         SnoreClip.legacyLengthSec);
   });
 
-  test('removing the snores in a clip takes its episode out of the stats', () {
+  group('not a snore', () {
     // Two episodes, 10–20 s and 1000–1010 s, each with its clip.
-    final first = SnoreClip(fileName: 'a', offsetSec: 9, durationSec: 13);
-    final second = SnoreClip(fileName: 'b', offsetSec: 999, durationSec: 13);
-    final s = night([
-      for (var t = 10.0; t < 20; t += 3) snore(t),
-      for (var t = 1000.0; t < 1010; t += 3) snore(t),
-    ], [
-      first,
-      second
-    ]);
-    expect(s.episodes().length, 2);
-    final before = NightStats.of(s).snoringSeconds;
+    const first = SnoreClip(fileName: 'a', offsetSec: 9, durationSec: 13);
+    const second = SnoreClip(fileName: 'b', offsetSec: 999, durationSec: 13);
+    SleepSession twoEpisodes() => night([
+          for (var t = 10.0; t < 20; t += 3) snore(t),
+          for (var t = 1000.0; t < 1010; t += 3) snore(t),
+        ], [
+          first,
+          second
+        ]);
 
-    s.removeSnoresIn(second);
-    expect(s.episodes(), [(start: 10.0, end: 20.0)]);
-    expect(NightStats.of(s).snoringSeconds, closeTo(before - 10, 1e-9));
-    expect(s.events.every((e) => e.offsetSec < 20), isTrue);
+    test('a marked clip is kept but its episode leaves the stats', () {
+      final s = twoEpisodes();
+      final before = NightStats.of(s).snoringSeconds;
+
+      s.putClip(second.withNotSnore(true));
+      expect(s.clips.map((c) => c.notSnore), [false, true]);
+      expect(s.episodes(), [(start: 10.0, end: 20.0)]);
+      expect(NightStats.of(s).snoringSeconds, closeTo(before - 10, 1e-9));
+
+      // Unmarking brings it back.
+      s.putClip(second);
+      expect(s.episodes(), hasLength(2));
+    });
+
+    test('the mark is saved', () {
+      final s = twoEpisodes()..putClip(second.withNotSnore(true));
+      final back = SleepSession.fromJson(s.toJson());
+      expect(back.clips.map((c) => c.notSnore), [false, true]);
+      expect(back.episodes(), hasLength(1));
+    });
+
+    test('deleting a marked clip keeps its sounds out of the stats', () {
+      final s = twoEpisodes()
+        ..putClip(second.withNotSnore(true))
+        ..removeClip('b');
+      expect(s.clips.single.fileName, 'a');
+      expect(s.episodes(), [(start: 10.0, end: 20.0)]);
+    });
+
+    test('deleting an unmarked clip keeps its snores in the stats', () {
+      final s = twoEpisodes()..removeClip('b');
+      expect(s.episodes(), hasLength(2));
+    });
   });
 
   test('stats: snoring time and share of the night', () {

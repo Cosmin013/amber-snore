@@ -8,7 +8,8 @@ import '../util/format.dart';
 import 'confirm_delete.dart';
 
 /// One saved snore clip: play/pause, time and length, "Not a snore" and
-/// delete.
+/// delete. A clip marked "Not a snore" is greyed out but can still be
+/// played, and unmarked.
 class ClipTile extends StatelessWidget {
   const ClipTile({
     super.key,
@@ -32,24 +33,23 @@ class ClipTile extends StatelessWidget {
     }
   }
 
-  /// After confirmation, deletes the clip and its audio. With [notSnore],
-  /// its snores are removed from the night's stats too.
-  Future<void> _delete(BuildContext context, {required bool notSnore}) async {
-    final ok = notSnore
-        ? await confirmDelete(context,
-            title: 'Not a snore?',
-            message: 'The recording will be deleted, and its snoring will no '
-                'longer count in this night’s stats.',
-            action: 'Remove')
-        : await confirmDelete(context,
-            title: 'Delete this clip?',
-            message: 'The recording will be removed from this device. Its '
-                'snore time stays in your stats. If it isn’t snoring, use '
+  /// After confirmation, deletes the clip and its audio.
+  Future<void> _delete(BuildContext context) async {
+    final ok = await confirmDelete(context,
+        title: 'Delete this clip?',
+        message: clip.notSnore
+            ? 'The recording will be removed from this device. Its sounds '
+                'stay out of your stats.'
+            : 'The recording will be removed from this device. Its snore '
+                'time stays in your stats. If it isn’t snoring, use '
                 '“Not a snore” instead.');
     if (!ok) return;
     if (player.isCurrent(clip)) await player.stop();
-    await SessionStore.instance.deleteClip(session, clip, notSnore: notSnore);
+    await SessionStore.instance.deleteClip(session, clip);
   }
+
+  Future<void> _toggleNotSnore() =>
+      SessionStore.instance.setNotSnore(session, clip, !clip.notSnore);
 
   @override
   Widget build(BuildContext context) {
@@ -58,10 +58,17 @@ class ClipTile extends StatelessWidget {
       listenable: player,
       builder: (context, _) {
         final playing = player.isPlaying(clip);
+        final marked = clip.notSnore;
         return Container(
           height: 64,
           padding: const EdgeInsets.fromLTRB(10, 0, 0, 0),
           decoration: amberCard(),
+          foregroundDecoration: marked
+              ? BoxDecoration(
+                  color: AmberColors.background.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(16),
+                )
+              : null,
           child: Row(
             children: [
               SizedBox.square(
@@ -100,7 +107,9 @@ class ClipTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      fmtClipLength(clip.durationSec),
+                      marked
+                          ? '${fmtClipLength(clip.durationSec)} · Not a snore'
+                          : fmtClipLength(clip.durationSec),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -110,14 +119,19 @@ class ClipTile extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'Not a snore: remove clip from $time from the stats',
-                onPressed: () => _delete(context, notSnore: true),
+                tooltip: marked
+                    ? 'Count clip from $time as snoring again'
+                    : 'Not a snore: leave clip from $time out of the stats',
+                isSelected: marked,
+                onPressed: _toggleNotSnore,
                 icon: const Icon(Icons.block,
                     size: 20, color: AmberColors.textMuted),
+                selectedIcon: const Icon(Icons.block,
+                    size: 20, color: AmberColors.accent),
               ),
               IconButton(
                 tooltip: 'Delete clip from $time',
-                onPressed: () => _delete(context, notSnore: false),
+                onPressed: () => _delete(context),
                 icon: const Icon(Icons.delete_outline,
                     size: 20, color: AmberColors.textMuted),
               ),

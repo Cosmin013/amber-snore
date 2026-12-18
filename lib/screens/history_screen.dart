@@ -275,8 +275,8 @@ class _NightSection extends StatelessWidget {
             padding: EdgeInsets.only(top: 4),
             child: Text(
               'Deleting a clip frees up space. Its snore time stays in your '
-              'stats. If a clip isn’t snoring, tap “Not a snore” to delete it '
-              'and take it out of your stats.',
+              'stats. If a clip isn’t snoring, tap “Not a snore” to take it '
+              'out of your stats; the recording is kept until you delete it.',
               style: TextStyle(
                   fontSize: 12, height: 17 / 12, color: AmberColors.textMuted),
             ),
