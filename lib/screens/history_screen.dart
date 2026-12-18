@@ -10,7 +10,7 @@ import '../widgets/clip_tile.dart';
 import '../widgets/mini_bars.dart';
 import 'session_detail_screen.dart';
 
-/// Past nights, newest first, with each night's loudest clips.
+/// Past nights, newest first, with each night's first clips.
 /// Refreshes when nights are saved or deleted.
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -181,7 +181,8 @@ class _WeekCard extends StatelessWidget {
   }
 }
 
-/// One night: date and totals (tap for details), then its loudest clips.
+/// One night: date and totals (tap for details), then its first clips in
+/// recording order.
 class _NightSection extends StatelessWidget {
   const _NightSection({
     required this.session,
@@ -198,7 +199,7 @@ class _NightSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = session;
-    final clips = s.clipsByLoudness();
+    final clips = s.clipsByTime();
     final shown = clips.take(HistoryScreen.clipsPerNight).toList();
     final more = clips.length - shown.length;
     final count = '${clips.length} ${clips.length == 1 ? 'clip' : 'clips'}';

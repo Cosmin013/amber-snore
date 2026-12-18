@@ -240,9 +240,12 @@ class SleepSession {
 
   ClipLevel clipLevel(SnoreClip clip) => ClipLevel.fromDb(clipLoudnessDb(clip));
 
-  /// Clips ordered loudest first.
-  List<SnoreClip> clipsByLoudness() => [...clips]
-    ..sort((a, b) => clipLoudnessDb(b).compareTo(clipLoudnessDb(a)));
+  /// Clips in the order they were recorded (earliest first), whatever order
+  /// they were saved or loaded in.
+  List<SnoreClip> clipsByTime() => [...clips]..sort((a, b) {
+      final byTime = a.offsetSec.compareTo(b.offsetSec);
+      return byTime != 0 ? byTime : a.fileName.compareTo(b.fileName);
+    });
 
   /// Snoring minutes for each clock hour the night covers (11 pm, 12 am, …).
   List<HourBucket> snoreMinutesByHour() {

@@ -38,8 +38,18 @@ void main() {
     );
     expect(s.clipLevel(quiet), ClipLevel.quiet);
     expect(s.clipLevel(loud), ClipLevel.loud);
-    expect(s.clipsByLoudness(), [loud, quiet]);
     expect(s.loudestEvent!.offsetSec, 2000);
+  });
+
+  test('lists clips by recording time, whatever order they were saved in',
+      () {
+    final late = SnoreClip(fileName: '1_10.wav', offsetSec: 5000);
+    final early = SnoreClip(fileName: '1_2.wav', offsetSec: 100);
+    final middle = SnoreClip(fileName: '1_1.wav', offsetSec: 900);
+    final s = night([], [late, early, middle]);
+    expect(s.clipsByTime(), [early, middle, late]);
+    // The stored list is left as it was.
+    expect(s.clips, [late, early, middle]);
   });
 
   group('addSnore', () {

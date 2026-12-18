@@ -21,7 +21,7 @@ class SessionDetailScreen extends StatefulWidget {
 
   final SleepSession session;
 
-  /// Loudest clips listed before "See all".
+  /// Clips (earliest first) listed before "See all".
   static const clipsShown = 3;
 
   @override
@@ -81,7 +81,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
     final s = widget.session;
     final pad = MediaQuery.paddingOf(context);
     final loudest = s.loudestEvent;
-    final clips = s.clipsByLoudness();
+    final clips = s.clipsByTime();
     final shown = _showAllClips
         ? clips
         : clips.take(SessionDetailScreen.clipsShown).toList();
