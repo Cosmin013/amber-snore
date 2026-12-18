@@ -33,6 +33,14 @@ abstract final class RecordingAudioSession {
     return session;
   }
 
+  /// On iOS, activates the session again. An interruption (a phone call,
+  /// Siri, an alarm) deactivates it, and since the app manages the session
+  /// itself, nothing else turns it back on: the microphone would stay
+  /// silent for the rest of the night. Call before reopening the microphone.
+  static Future<void> reactivate(AudioSession session) async {
+    if (Platform.isIOS) await session.setActive(true);
+  }
+
   /// Releases the session after a night; on iOS other apps are told they
   /// may resume.
   static Future<void> end(AudioSession session) async {

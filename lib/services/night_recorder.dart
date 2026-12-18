@@ -266,6 +266,13 @@ class NightRecorder extends ChangeNotifier {
       _log?.add('Restart ($reason)');
       try {
         await _closeMic();
+        if (_audioSession case final session?) {
+          try {
+            await RecordingAudioSession.reactivate(session);
+          } catch (e) {
+            _log?.add('Audio session reactivation failed: $e');
+          }
+        }
         await _openMic();
         _log?.add('Restart done');
       } catch (e) {
