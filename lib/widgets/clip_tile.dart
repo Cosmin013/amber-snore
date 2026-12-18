@@ -61,7 +61,7 @@ class ClipTile extends StatelessWidget {
         final marked = clip.notSnore;
         return Container(
           height: 64,
-          padding: const EdgeInsets.fromLTRB(10, 0, 0, 0),
+          clipBehavior: Clip.antiAlias,
           decoration: amberCard(),
           foregroundDecoration: marked
               ? BoxDecoration(
@@ -69,73 +69,87 @@ class ClipTile extends StatelessWidget {
                   borderRadius: BorderRadius.circular(16),
                 )
               : null,
-          child: Row(
-            children: [
-              SizedBox.square(
-                dimension: 44,
-                child: IconButton.filled(
-                  tooltip: playing
-                      ? 'Pause clip from $time'
-                      : 'Play clip from $time',
-                  onPressed: () => _play(context),
-                  style: IconButton.styleFrom(
-                    backgroundColor: AmberColors.accent,
-                    foregroundColor: AmberColors.button,
-                    padding: EdgeInsets.zero,
-                  ),
-                  icon: Icon(
-                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    size: 24,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: Material(
+            type: MaterialType.transparency,
+            // Tapping anywhere on the row plays or pauses, like the play
+            // button (which screen readers use instead).
+            child: InkWell(
+              onTap: () => _play(context),
+              excludeFromSemantics: true,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 10),
+                child: Row(
                   children: [
-                    Text(
-                      time,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AmberColors.text,
+                    SizedBox.square(
+                      dimension: 44,
+                      child: IconButton.filled(
+                        tooltip: playing
+                            ? 'Pause clip from $time'
+                            : 'Play clip from $time',
+                        onPressed: () => _play(context),
+                        style: IconButton.styleFrom(
+                          backgroundColor: AmberColors.accent,
+                          foregroundColor: AmberColors.button,
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: Icon(
+                          playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 24,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      marked
-                          ? '${fmtClipLength(clip.durationSec)} · Not a snore'
-                          : fmtClipLength(clip.durationSec),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 13, color: AmberColors.textMuted),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            time,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: AmberColors.text,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            marked
+                                ? '${fmtClipLength(clip.durationSec)} · Not a snore'
+                                : fmtClipLength(clip.durationSec),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13, color: AmberColors.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: marked
+                          ? 'Count clip from $time as snoring again'
+                          : 'Not a snore: leave clip from $time out of the stats',
+                      isSelected: marked,
+                      onPressed: _toggleNotSnore,
+                      icon: const Icon(Icons.block,
+                          size: 20, color: AmberColors.textMuted),
+                      selectedIcon: const Icon(Icons.block,
+                          size: 20, color: AmberColors.accent),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete clip from $time',
+                      onPressed: () => _delete(context),
+                      icon: const Icon(Icons.delete_outline,
+                          size: 20, color: AmberColors.textMuted),
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: marked
-                    ? 'Count clip from $time as snoring again'
-                    : 'Not a snore: leave clip from $time out of the stats',
-                isSelected: marked,
-                onPressed: _toggleNotSnore,
-                icon: const Icon(Icons.block,
-                    size: 20, color: AmberColors.textMuted),
-                selectedIcon: const Icon(Icons.block,
-                    size: 20, color: AmberColors.accent),
-              ),
-              IconButton(
-                tooltip: 'Delete clip from $time',
-                onPressed: () => _delete(context),
-                icon: const Icon(Icons.delete_outline,
-                    size: 20, color: AmberColors.textMuted),
-              ),
-            ],
+            ),
           ),
         );
       },
