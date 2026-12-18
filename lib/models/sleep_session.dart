@@ -45,51 +45,33 @@ class Sensitivity {
   int get hashCode => marginDb.hashCode;
 }
 
-/// One detected snore sound.
+/// One detected snore: when it happened and how long it lasted. Nothing
+/// else about the sound is kept.
 class SnoreEvent {
-  const SnoreEvent({
-    required this.offsetSec,
-    required this.durationSec,
-    required this.loudnessDb,
-    this.snoringScore,
-  });
+  const SnoreEvent({required this.offsetSec, required this.durationSec});
 
   /// Seconds since the night started.
   final double offsetSec;
   final double durationSec;
 
-  /// Peak loudness above the room's background noise, in dB.
-  final double loudnessDb;
-
-  /// YAMNet's "Snoring" score (0–1), or null if the model wasn't available.
-  final double? snoringScore;
-
   double get endSec => offsetSec + durationSec;
 
-  /// One snore covering both this and [other]: loudest level, best score.
+  /// One snore covering both this and [other].
   SnoreEvent mergedWith(SnoreEvent other) {
-    final a = snoringScore, b = other.snoringScore;
     final start = math.min(offsetSec, other.offsetSec);
     return SnoreEvent(
       offsetSec: start,
       durationSec: math.max(endSec, other.endSec) - start,
-      loudnessDb: math.max(loudnessDb, other.loudnessDb),
-      snoringScore: a == null || b == null ? a ?? b : math.max(a, b),
     );
   }
 
-  Map<String, dynamic> toJson() => {
-        'o': offsetSec,
-        'd': durationSec,
-        'l': loudnessDb,
-        if (snoringScore != null) 's': snoringScore,
-      };
+  /// Nights saved before also stored each snore's loudness ('l') and YAMNet
+  /// score ('s'); they are ignored, and dropped when the night is saved.
+  Map<String, dynamic> toJson() => {'o': offsetSec, 'd': durationSec};
 
   factory SnoreEvent.fromJson(Map<String, dynamic> j) => SnoreEvent(
         offsetSec: (j['o'] as num).toDouble(),
         durationSec: (j['d'] as num).toDouble(),
-        loudnessDb: (j['l'] as num).toDouble(),
-        snoringScore: (j['s'] as num?)?.toDouble(),
       );
 }
 

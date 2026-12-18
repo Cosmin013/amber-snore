@@ -434,16 +434,11 @@ class NightRecorder extends ChangeNotifier {
     final counted = score == null || score >= _sensitivity.minSnoringScore;
     _debug
         ?.addEvent(DebugEvent.checked(e, counted: counted, yamnetScore: score));
-    if (counted && identical(session, s)) _addSnore(s, e, score);
+    if (counted && identical(session, s)) _addSnore(s, e);
   }
 
-  void _addSnore(SleepSession s, DetectedEvent e, double? score) {
-    s.addSnore(SnoreEvent(
-      offsetSec: e.startSec,
-      durationSec: e.durationSec,
-      loudnessDb: e.loudnessAboveFloor,
-      snoringScore: score,
-    ));
+  void _addSnore(SleepSession s, DetectedEvent e) {
+    s.addSnore(SnoreEvent(offsetSec: e.startSec, durationSec: e.durationSec));
     lastSnoreAt = DateTime.now();
     _extendClip(s, e);
     _notify(force: true);

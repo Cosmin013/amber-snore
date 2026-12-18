@@ -14,8 +14,8 @@ void main() {
         clips: clips,
       );
 
-  SnoreEvent snore(double offsetSec, {double db = 20}) =>
-      SnoreEvent(offsetSec: offsetSec, durationSec: 1, loudnessDb: db);
+  SnoreEvent snore(double offsetSec) =>
+      SnoreEvent(offsetSec: offsetSec, durationSec: 1);
 
   test('splits snoring minutes by clock hour', () {
     // An episode from 23:55 to 00:05 (snores every 10 s).
@@ -43,23 +43,17 @@ void main() {
   });
 
   group('addSnore', () {
-    SnoreEvent ev(double at, double len, {double db = 20, double? score}) =>
-        SnoreEvent(
-            offsetSec: at,
-            durationSec: len,
-            loudnessDb: db,
-            snoringScore: score);
+    SnoreEvent ev(double at, double len) =>
+        SnoreEvent(offsetSec: at, durationSec: len);
 
     test('counts snores less than 1 s apart as one', () {
       final s = night([]);
-      expect(s.addSnore(ev(5, 0.4, db: 12, score: 0.5)), isTrue);
+      expect(s.addSnore(ev(5, 0.4)), isTrue);
       // Starts 0.8 s after the first ends.
-      expect(s.addSnore(ev(6.2, 1.2, db: 25, score: 0.3)), isFalse);
+      expect(s.addSnore(ev(6.2, 1.2)), isFalse);
       final e = s.events.single;
       expect(e.offsetSec, 5);
       expect(e.durationSec, closeTo(2.4, 1e-9));
-      expect(e.loudnessDb, 25);
-      expect(e.snoringScore, 0.5);
     });
 
     test('keeps snores 1 s or more apart separate, sorted', () {
@@ -122,6 +116,18 @@ void main() {
     expect(s.episodes(), [(start: 10.0, end: 20.0)]);
     expect(s.snoringSeconds, closeTo(before - 10, 1e-9));
     expect(s.events.every((e) => e.offsetSec < 20), isTrue);
+  });
+
+  test('drops the loudness and YAMNet score older nights saved per snore', () {
+    final old = night([]).toJson()
+      ..['events'] = [
+        {'o': 5, 'd': 1.5, 'l': 22.0, 's': 0.8},
+      ];
+    final s = SleepSession.fromJson(old);
+    expect(s.events.single.endSec, 6.5);
+    expect(s.toJson()['events'], [
+      {'o': 5.0, 'd': 1.5},
+    ]);
   });
 
   test('keeps the margin, and reads nights saved with a preset', () {
