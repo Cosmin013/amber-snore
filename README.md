@@ -11,12 +11,13 @@ Everything stays on the phone: there is no server and no account.
   2. Finds sounds that are louder than that background by a margin (4–16 dB, set by the sensitivity slider; 10 dB by default).
   3. Keeps sounds that last 0.25–5 s and have most of their energy below 800 Hz (snoring is low-pitched; speech, alarms and clinking are not). A sound resuming within 0.5 s of the last one's end (and 1.5 s of its start) is treated as its tail, not a new sound.
   4. Checks each one with [YAMNet](https://www.kaggle.com/models/google/yamnet), Google's on-device sound classifier (`assets/models/yamnet.tflite`, run with `flutter_litert`), which decides whether it is snoring. A sound counts only if YAMNet's "Snoring" score reaches a minimum that rises with the margin (0.1 at 7 dB, 0.2 at 10 dB, 0.3 at 14 dB). If the model can't load, every sound that passed the rules is counted. Snores YAMNet confirms less than 1 s apart count as one.
-- **Saves recordings on the device**: a 12-second WAV clip when snoring starts (at most one every 5 minutes, 40 per night), stored in the app's private documents folder.
-- **Home** shows last night: minutes of snoring, the loudest moment, and snoring per hour.
-- **History** shows the last 7 nights and each night's loudest clips, which you can play or delete
-  (deleting a clip keeps its snore time in the stats). Tap a night for its full report:
-  snoring time, % of the night, snores per hour, a timeline, and every clip. Delete a whole
-  night from there.
+- **Saves one recording per snoring episode** on the device: a WAV clip that starts with the episode's first snore and ends once no snore has followed for `SleepSession.episodeGapSec` (30 s), stored in the app's private documents folder. Episodes in the stats use the same rule, so there is one clip per episode.
+- **Home** shows last night: minutes of snoring, the share of the night and the number of episodes, and snoring minutes per hour.
+- **History** shows the last 7 nights and each night's clips in recording order. Play or pause a clip,
+  delete it (its snore time stays in the stats), or mark it **Not a snore**: it is greyed out and no
+  longer counts toward the night's stats, but is kept on the device (flagged `notSnore` in the
+  night's file) as a labelled false positive. Tap a night for its full report: snoring time,
+  % of the night, episodes, a timeline, and every clip. Delete a whole night from there.
 
 ## Setup
 
