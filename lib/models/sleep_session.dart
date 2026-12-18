@@ -93,22 +93,42 @@ class SnoreEvent {
       );
 }
 
-/// A short audio recording of snoring, stored on the device.
+/// The recording of one snoring episode, stored on the device.
 class SnoreClip {
-  const SnoreClip({required this.fileName, required this.offsetSec});
+  const SnoreClip({
+    required this.fileName,
+    required this.offsetSec,
+    required this.durationSec,
+  });
 
-  /// Length of saved clips, in seconds.
-  static const lengthSec = 12;
+  /// Length of clips saved before each clip covered a whole episode (they
+  /// were all this long, and their length wasn't stored).
+  static const legacyLengthSec = 12.0;
 
   /// File name inside the app's clips folder.
   final String fileName;
+
+  /// Where the recording starts, in seconds since the night started.
   final double offsetSec;
 
-  Map<String, dynamic> toJson() => {'f': fileName, 'o': offsetSec};
+  /// Length of the recording, in seconds.
+  final double durationSec;
+
+  double get endSec => offsetSec + durationSec;
+
+  SnoreClip withDuration(double durationSec) => SnoreClip(
+        fileName: fileName,
+        offsetSec: offsetSec,
+        durationSec: durationSec,
+      );
+
+  Map<String, dynamic> toJson() =>
+      {'f': fileName, 'o': offsetSec, 'd': durationSec};
 
   factory SnoreClip.fromJson(Map<String, dynamic> j) => SnoreClip(
         fileName: j['f'] as String,
         offsetSec: (j['o'] as num).toDouble(),
+        durationSec: (j['d'] as num?)?.toDouble() ?? legacyLengthSec,
       );
 }
 
@@ -159,6 +179,19 @@ class SleepSession {
   /// Snores less than this far apart (end to start) count as one.
   static const mergeGapSec = 1.0;
 
+  /// Snores at most this far apart (end to start), in seconds, belong to the
+  /// same snoring episode. Each episode is saved as one clip, so this is
+  /// also how long the recorder waits without a snore before closing the
+  /// clip. Smaller values split the night into more, shorter episodes (and
+  /// clips); a single missed snore then already ends an episode.
+  static const episodeGapSec = 30.0;
+
+  /// Whether a snore starting at [nextStartSec] continues the episode whose
+  /// latest snore ended at [prevEndSec]. Used both for the night's episodes
+  /// and for cutting clips while recording, so the two always match.
+  static bool sameEpisode(double prevEndSec, double nextStartSec) =>
+      nextStartSec - prevEndSec <= episodeGapSec;
+
   /// Adds a snore, keeping [events] sorted by time. A snore within
   /// [mergeGapSec] of others is merged with them into one. Returns false
   /// when it was merged, i.e. no new snore was counted.
@@ -182,14 +215,14 @@ class SleepSession {
     return isNew;
   }
 
-  /// Snores less than [maxGapSec] apart are grouped into one episode.
-  List<Episode> episodes({double maxGapSec = 30}) {
+  /// Snores grouped into episodes (see [sameEpisode]).
+  List<Episode> episodes() {
     final sorted = [...events]
       ..sort((a, b) => a.offsetSec.compareTo(b.offsetSec));
     final out = <Episode>[];
     for (final e in sorted) {
       final eEnd = e.offsetSec + e.durationSec;
-      if (out.isNotEmpty && e.offsetSec - out.last.end <= maxGapSec) {
+      if (out.isNotEmpty && sameEpisode(out.last.end, e.offsetSec)) {
         out[out.length - 1] =
             (start: out.last.start, end: math.max(out.last.end, eEnd));
       } else {
@@ -228,7 +261,7 @@ class SleepSession {
   /// Loudest snore inside [clip], in dB above the room's noise.
   double clipLoudnessDb(SnoreClip clip) {
     final from = clip.offsetSec;
-    final to = clip.offsetSec + SnoreClip.lengthSec;
+    final to = clip.endSec;
     var best = 0.0;
     for (final e in events) {
       if (e.offsetSec + e.durationSec >= from && e.offsetSec <= to) {

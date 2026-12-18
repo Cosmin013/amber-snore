@@ -169,7 +169,9 @@ class _RecordingScreenState extends State<RecordingScreen> {
         session == null ? Duration.zero : now.difference(session.start);
     final last = r.lastSnoreAt;
     final snoringNow = last != null && now.difference(last).inSeconds < 30;
-    final clipSec = (session?.clips.length ?? 0) * SnoreClip.lengthSec;
+    final clipSec = (session?.clips ?? const <SnoreClip>[])
+        .fold(0.0, (sum, c) => sum + c.durationSec)
+        .round();
     final clipText = clipSec == 0
         ? '0 min'
         : clipSec < 60

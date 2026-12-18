@@ -38,8 +38,11 @@ String fmtMinutes(double seconds) {
   return '${(seconds / 60).round()} min';
 }
 
-/// Clip length as m:ss, e.g. "0:12".
-String fmtClipLength(int seconds) => '${seconds ~/ 60}:${two(seconds % 60)}';
+/// Clip length as m:ss, e.g. "0:12" or "4:05".
+String fmtClipLength(double seconds) {
+  final s = seconds.round();
+  return '${s ~/ 60}:${two(s % 60)}';
+}
 
 const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = [

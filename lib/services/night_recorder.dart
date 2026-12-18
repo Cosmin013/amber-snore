@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -10,7 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../audio/snore_check.dart';
 import '../audio/snore_detector.dart';
-import '../audio/wav.dart';
+import '../audio/wav_file_writer.dart';
 import '../audio/yamnet_classifier.dart';
 import '../models/sleep_session.dart';
 import 'debug_mode.dart';
@@ -22,22 +21,28 @@ import 'recording_log.dart';
 import 'session_store.dart';
 
 /// Listens to the microphone all night, runs the snore detector, and
-/// saves short snore clips plus the night's summary on the device.
+/// saves one clip per snoring episode plus the night's summary on the
+/// device.
 ///
 /// Sounds the detector flags are double-checked with YAMNet; only those it
 /// also hears as snoring are counted.
+///
+/// A clip opens with an episode's first snore, grows with each snore that
+/// follows within [SleepSession.episodeGapSec], and is closed once that much
+/// time passes without one, so clips and episodes always match.
 class NightRecorder extends ChangeNotifier {
   NightRecorder({SessionStore? store})
       : _store = store ?? SessionStore.instance;
 
   static const sampleRate = 16000;
-  static const clipSeconds = SnoreClip.lengthSec;
-  static const minSecondsBetweenClips = 300;
-  static const maxClipsPerNight = 40;
 
-  /// Audio kept in memory: enough for a clip, and for a sound when the
-  /// detector reports it (a few seconds after it started).
-  static const bufferSeconds = 45;
+  /// Audio kept in a clip before an episode's first snore and after its last.
+  static const clipPadSec = 1.0;
+
+  /// Audio kept in memory: enough to carry an open clip across the longest
+  /// gap between two snores of an episode (plus the time it takes for a
+  /// snore to be reported and checked), and for YAMNet's look at a sound.
+  static final bufferSeconds = (SleepSession.episodeGapSec + 20).ceil();
 
   static const _recordConfig = RecordConfig(
     encoder: AudioEncoder.pcm16bits,
@@ -83,8 +88,16 @@ class NightRecorder extends ChangeNotifier {
   int? _pendingByte;
   bool _disposed = false;
   DateTime _lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
-  double? _lastClipSec;
   bool _baselineLogged = false;
+
+  /// Folder clips are written to, looked up when the night starts.
+  String? _clipsDir;
+
+  /// The current episode's clip, while one is being recorded.
+  _EpisodeClip? _openClip;
+
+  /// Clips being finished on disk.
+  final Set<Future<void>> _clipWrites = {};
 
   SleepSession? session;
   double levelDb = -90;
@@ -118,7 +131,8 @@ class NightRecorder extends ChangeNotifier {
         '${sensitivity.marginDb.toStringAsFixed(0)} dB, YAMNet min score '
         '${sensitivity.minSnoringScore.toStringAsFixed(2)}'
         '${DebugMode.enabled.value ? ', debug mode' : ''})');
-    _lastClipSec = null;
+    _openClip = null;
+    _clipsDir = (await _store.clipsDir()).path;
     _baselineLogged = false;
     _ring = _RingBuffer(sampleRate * bufferSeconds);
     _detector = SnoreDetector(
@@ -178,6 +192,8 @@ class NightRecorder extends ChangeNotifier {
     await WakelockPlus.enable();
     await _store.save(s);
     _autosave = Timer.periodic(const Duration(minutes: 1), (_) {
+      // Keeps an open clip playable if the app is killed mid-episode.
+      _openClip?.writer.flush().ignore();
       _save();
       _debug?.flush();
       _logLevels();
@@ -201,6 +217,9 @@ class NightRecorder extends ChangeNotifier {
     await _endAudioSession();
     _detector?.flush();
     await Future.wait([..._checks]);
+    // An episode still going on when the night ends gets the audio so far.
+    _closeClip();
+    await Future.wait([..._clipWrites]);
     await _closeDebug();
     _log?.add('Night stopped after ${session?.duration.inMinutes ?? 0} min, '
         '$snoreCount snores');
@@ -334,6 +353,7 @@ class NightRecorder extends ChangeNotifier {
     _ring!.add(samples);
     _debug?.addSamples(samples);
     _detector!.addSamples(samples);
+    _feedClip();
   }
 
   /// Converts little-endian PCM16 bytes to samples, carrying odd bytes over.
@@ -412,42 +432,104 @@ class NightRecorder extends ChangeNotifier {
   }
 
   void _addSnore(SleepSession s, DetectedEvent e, double? score) {
-    final event = SnoreEvent(
+    s.addSnore(SnoreEvent(
       offsetSec: e.startSec,
       durationSec: e.durationSec,
       loudnessDb: e.loudnessAboveFloor,
       snoringScore: score,
-    );
-    // Positives within a second of each other are one snore, which already
-    // had its chance at a clip.
-    final isNew = s.addSnore(event);
+    ));
     lastSnoreAt = DateTime.now();
-
-    final nowSec = _detector!.elapsedSec;
-    final last = _lastClipSec;
-    if (isNew &&
-        s.clips.length < maxClipsPerNight &&
-        (last == null || nowSec - last >= minSecondsBetweenClips)) {
-      _lastClipSec = nowSec;
-      unawaited(_saveClip(s, nowSec));
-    }
+    _extendClip(s, e);
     _notify(force: true);
   }
 
-  Future<void> _saveClip(SleepSession s, double nowSec) async {
-    final samples = _ring!.last(sampleRate * clipSeconds);
+  /// Stretches the open clip to cover snore [e], or, when [e] starts a new
+  /// episode ([SleepSession.sameEpisode]), closes it and opens the next.
+  void _extendClip(SleepSession s, DetectedEvent e) {
+    final endSec = e.startSec + e.durationSec;
+    var open = _openClip;
+    if (open != null &&
+        !SleepSession.sameEpisode(open.lastSnoreEndSec, e.startSec)) {
+      _closeClip();
+      open = null;
+    }
+    open ??= _startClip(s, e.startSec);
+    if (open == null) return;
+    open.lastSnoreEndSec = math.max(open.lastSnoreEndSec, endSec);
+    open.targetTo =
+        math.max(open.targetTo, ((endSec + clipPadSec) * sampleRate).ceil());
+    _feedClip();
+  }
+
+  _EpisodeClip? _startClip(SleepSession s, double startSec) {
+    final dir = _clipsDir, ring = _ring;
+    if (dir == null || ring == null) return null;
+    final from =
+        math.max(ring.oldest, ((startSec - clipPadSec) * sampleRate).floor());
+    final offsetSec = from / sampleRate;
+    // Named by start time: episodes never overlap, so names are unique.
     final clip = SnoreClip(
-      fileName: '${s.id}_${s.clips.length + 1}.wav',
-      offsetSec: math.max(0.0, nowSec - samples.length / sampleRate),
+      fileName: '${s.id}_${(offsetSec * 1000).round()}.wav',
+      offsetSec: offsetSec,
+      durationSec: 0,
     );
     s.clips.add(clip);
-    try {
-      final path = await _store.clipPath(clip);
-      await File(path).writeAsBytes(encodeWav(samples, sampleRate));
-    } catch (e) {
-      s.clips.remove(clip);
-      debugPrint('Could not save clip: $e');
+    return _openClip = _EpisodeClip(
+      session: s,
+      clip: clip,
+      writer: WavFileWriter('$dir/${clip.fileName}', sampleRate),
+      from: from,
+      lastSnoreEndSec: startSec,
+    );
+  }
+
+  /// Writes the open clip's audio as it arrives, and closes the clip once
+  /// no snore can still join its episode: the gap has passed, any sound that
+  /// started within it has been reported, and no YAMNet check is pending.
+  void _feedClip() {
+    final open = _openClip, ring = _ring, d = _detector;
+    if (open == null || ring == null || d == null) return;
+    _writeClip(open, ring);
+    final reportDelay = d.config.maxEventSec + d.config.hangoverSec + 0.5;
+    if (open.writtenTo >= open.targetTo &&
+        _checks.isEmpty &&
+        d.elapsedSec - open.lastSnoreEndSec >
+            SleepSession.episodeGapSec + reportDelay) {
+      _closeClip();
     }
+  }
+
+  /// Appends the open clip's audio held in [ring] up to its target.
+  void _writeClip(_EpisodeClip open, _RingBuffer ring) {
+    final to = math.min(open.targetTo, ring.total);
+    if (to <= open.writtenTo) return;
+    open.writer.add(ring.range(open.writtenTo, to));
+    open.writtenTo = to;
+    final s = open.session;
+    final i = s.clips.indexWhere((c) => c.fileName == open.clip.fileName);
+    open.clip = open.clip.withDuration((to - open.from) / sampleRate);
+    if (i >= 0) s.clips[i] = open.clip;
+  }
+
+  /// Finishes the open clip with the audio available now.
+  void _closeClip() {
+    final open = _openClip;
+    if (open == null) return;
+    _openClip = null;
+    final ring = _ring;
+    if (ring != null) _writeClip(open, ring);
+    final write = () async {
+      try {
+        await open.writer.close();
+        _log?.add('Episode clip saved: ${open.clip.fileName} '
+            '(${open.clip.durationSec.toStringAsFixed(0)} s)');
+      } catch (e) {
+        open.session.clips.removeWhere((c) => c.fileName == open.clip.fileName);
+        _log?.add('Could not save clip ${open.clip.fileName}: $e');
+      }
+    }();
+    _clipWrites.add(write);
+    unawaited(write.whenComplete(() => _clipWrites.remove(write)));
   }
 
   Future<void> _save() async {
@@ -482,7 +564,35 @@ class NightRecorder extends ChangeNotifier {
   }
 }
 
-/// Keeps the last few seconds of audio so a clip can be saved after a snore.
+/// The clip of the episode in progress, written to disk as audio arrives.
+class _EpisodeClip {
+  _EpisodeClip({
+    required this.session,
+    required this.clip,
+    required this.writer,
+    required this.from,
+    required this.lastSnoreEndSec,
+  })  : writtenTo = from,
+        targetTo = from;
+
+  final SleepSession session;
+
+  /// The clip as listed in the night, updated as it grows.
+  SnoreClip clip;
+  final WavFileWriter writer;
+
+  /// Absolute sample positions: where the clip starts, how far it has been
+  /// written, and how far it should go (just past the latest snore).
+  final int from;
+  int writtenTo;
+  int targetTo;
+
+  /// End of the episode's latest snore, in seconds since the night started.
+  double lastSnoreEndSec;
+}
+
+/// Keeps the last minute or so of audio, so YAMNet can check a sound and a
+/// clip can be written after its snores are confirmed.
 class _RingBuffer {
   _RingBuffer(int capacity) : _buf = Int16List(capacity);
 
@@ -492,6 +602,11 @@ class _RingBuffer {
 
   /// Samples added since the start (absolute position of the next sample).
   int _total = 0;
+
+  int get total => _total;
+
+  /// Absolute position of the oldest sample still held.
+  int get oldest => _total - _count;
 
   void add(Int16List samples) {
     final cap = _buf.length;
@@ -511,17 +626,6 @@ class _RingBuffer {
     if (end <= start) return Int16List(0);
     final out = Int16List(end - start);
     for (var i = 0; i < out.length; i++) {
-      out[i] = _buf[(start + i) % cap];
-    }
-    return out;
-  }
-
-  Int16List last(int n) {
-    final cap = _buf.length;
-    final len = math.min(n, _count);
-    final out = Int16List(len);
-    final start = (_write - len + cap) % cap;
-    for (var i = 0; i < len; i++) {
       out[i] = _buf[(start + i) % cap];
     }
     return out;

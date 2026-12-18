@@ -88,7 +88,7 @@ class ClipTile extends StatelessWidget {
                             fontSize: 13, color: AmberColors.textMuted),
                         children: [
                           TextSpan(
-                              text: '${fmtClipLength(SnoreClip.lengthSec)} · '),
+                              text: '${fmtClipLength(clip.durationSec)} · '),
                           TextSpan(
                             text: level.label,
                             style: TextStyle(color: clipLevelColor(level)),

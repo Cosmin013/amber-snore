@@ -30,8 +30,8 @@ void main() {
   });
 
   test('rates clips by their loudest snore', () {
-    final quiet = SnoreClip(fileName: 'a', offsetSec: 100);
-    final loud = SnoreClip(fileName: 'b', offsetSec: 1000);
+    final quiet = SnoreClip(fileName: 'a', offsetSec: 100, durationSec: 12);
+    final loud = SnoreClip(fileName: 'b', offsetSec: 1000, durationSec: 12);
     final s = night(
       [snore(105, db: 10), snore(1005, db: 30), snore(2000, db: 40)],
       [quiet, loud],
@@ -41,11 +41,13 @@ void main() {
     expect(s.loudestEvent!.offsetSec, 2000);
   });
 
-  test('lists clips by recording time, whatever order they were saved in',
-      () {
-    final late = SnoreClip(fileName: '1_10.wav', offsetSec: 5000);
-    final early = SnoreClip(fileName: '1_2.wav', offsetSec: 100);
-    final middle = SnoreClip(fileName: '1_1.wav', offsetSec: 900);
+  test('lists clips by recording time, whatever order they were saved in', () {
+    final late =
+        SnoreClip(fileName: '1_10.wav', offsetSec: 5000, durationSec: 12);
+    final early =
+        SnoreClip(fileName: '1_2.wav', offsetSec: 100, durationSec: 12);
+    final middle =
+        SnoreClip(fileName: '1_1.wav', offsetSec: 900, durationSec: 12);
     final s = night([], [late, early, middle]);
     expect(s.clipsByTime(), [early, middle, late]);
     // The stored list is left as it was.
@@ -88,6 +90,30 @@ void main() {
       final e = s.events.single;
       expect([e.offsetSec, e.endSec], [5, 8.5]);
     });
+  });
+
+  test('splits episodes where snores are more than the episode gap apart', () {
+    const gap = SleepSession.episodeGapSec;
+    // Snores last 1 s: 10–11, then exactly one gap later, then just over.
+    final s = night([snore(10), snore(11 + gap), snore(12 + 2 * gap + 0.1)]);
+    expect(s.episodes(), [
+      (start: 10.0, end: 12.0 + gap),
+      (start: 12 + 2 * gap + 0.1, end: 13 + 2 * gap + 0.1),
+    ]);
+    expect(SleepSession.sameEpisode(11, 11 + gap), isTrue);
+    expect(SleepSession.sameEpisode(11, 11.01 + gap), isFalse);
+  });
+
+  test('keeps clip lengths, and reads fixed-length clips saved before', () {
+    final clip = SnoreClip(fileName: 'c', offsetSec: 60, durationSec: 95.5);
+    final s = SleepSession.fromJson(night([], [clip]).toJson());
+    expect(s.clips.single.durationSec, 95.5);
+    expect(s.clips.single.endSec, 155.5);
+
+    final old = night([], [clip]).toJson();
+    (old['clips'] as List)[0] = {'f': 'c', 'o': 60};
+    expect(SleepSession.fromJson(old).clips.single.durationSec,
+        SnoreClip.legacyLengthSec);
   });
 
   test('keeps the margin, and reads nights saved with a preset', () {
