@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../models/sleep_session.dart';
 import '../services/debug_mode.dart';
@@ -12,6 +11,7 @@ import '../util/links.dart';
 import '../widgets/amber_background.dart';
 import '../widgets/amber_icons.dart';
 import '../widgets/mini_bars.dart';
+import '../widgets/settings_link.dart';
 import 'recording_screen.dart';
 import 'session_detail_screen.dart';
 
@@ -347,20 +347,6 @@ class _LastNight extends StatelessWidget {
   }
 }
 
-/// Opens [uri] in another app (the browser, the email app), or says so if
-/// none can.
-Future<void> _openExternal(
-    BuildContext context, Uri uri, String failMessage) async {
-  final messenger = ScaffoldMessenger.of(context);
-  var opened = false;
-  try {
-    opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-  } catch (_) {}
-  if (!opened) {
-    messenger.showSnackBar(SnackBar(content: Text(failMessage)));
-  }
-}
-
 /// Settings: how easily sounds count as snoring.
 class _SettingsSheet extends StatefulWidget {
   const _SettingsSheet({required this.initial});
@@ -428,35 +414,19 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             ),
             const SizedBox(height: 20),
             const Divider(height: 1),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading:
-                  const Icon(Icons.mail_outline, color: AmberColors.accent),
-              title: const Text('Send feedback',
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AmberColors.text)),
-              subtitle: const Text(feedbackEmail,
-                  style: TextStyle(fontSize: 13, color: AmberColors.textMuted)),
-              trailing:
-                  const Icon(Icons.open_in_new, color: AmberColors.textMuted),
-              onTap: () => _openExternal(context, feedbackMailUri,
-                  'No email app found. Write to $feedbackEmail'),
+            SettingsLink(
+              icon: Icons.mail_outline,
+              title: 'Send feedback',
+              subtitle: feedbackEmail,
+              uri: feedbackMailUri,
+              failMessage: 'No email app found. Write to $feedbackEmail',
             ),
             const Divider(height: 1),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.code, color: AmberColors.accent),
-              title: const Text('Source code',
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AmberColors.text)),
-              trailing:
-                  const Icon(Icons.open_in_new, color: AmberColors.textMuted),
-              onTap: () => _openExternal(context, Uri.parse(sourceCodeUrl),
-                  'Could not open $sourceCodeUrl'),
+            SettingsLink(
+              icon: Icons.code,
+              title: 'Source code',
+              uri: Uri.parse(sourceCodeUrl),
+              failMessage: 'Could not open $sourceCodeUrl',
             ),
             const Divider(height: 1),
             // Only shown once debug mode was turned on from the logo.
@@ -472,14 +442,10 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                         secondary: const Icon(Icons.bug_report_outlined,
                             color: AmberColors.accent),
                         title: const Text('Debug mode',
-                            style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: AmberColors.text)),
+                            style: SettingsLink.titleStyle),
                         subtitle: const Text(
                             'Records whole nights with a loudness graph',
-                            style: TextStyle(
-                                fontSize: 13, color: AmberColors.textMuted)),
+                            style: SettingsLink.subtitleStyle),
                       ),
                       const Divider(height: 1),
                     ]),
