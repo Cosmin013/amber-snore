@@ -7,16 +7,21 @@ import '../models/sleep_session.dart';
 import '../theme.dart';
 import '../util/format.dart';
 
-/// Bar chart of the night: each bar is how much of that stretch was snoring,
-/// brighter amber where it was worst, with hour labels underneath.
+/// Graph of the night: for each stretch of time, the percentage of it spent
+/// snoring (0–100 %), as an amber line over a filled area, with hour labels
+/// underneath.
 class SnoreTimeline extends StatelessWidget {
-  const SnoreTimeline({super.key, required this.session, this.barHeight = 96});
+  const SnoreTimeline(
+      {super.key, required this.session, this.chartHeight = 96});
 
   final SleepSession session;
-  final double barHeight;
 
-  /// Bars for a full night; short nights get one per minute.
-  static const maxBars = 28;
+  /// Height of the plot, without the hour labels.
+  final double chartHeight;
+
+  /// Points for a full night (10-minute stretches over 8 hours); short
+  /// nights get one per minute.
+  static const maxPoints = 48;
 
   static const _labelHeight = 22.0;
 
@@ -38,30 +43,34 @@ class SnoreTimeline extends StatelessWidget {
     }
     if (labels.isEmpty) labels.add((0, fmtTime(context, s.start)));
 
+    final shares = _shares(s, totalSec);
+    final episodes = s.episodes();
+    final peak = shares.fold(0.0, math.max);
     return Semantics(
-      label: s.events.isEmpty
+      label: episodes.isEmpty
           ? 'No snoring detected'
-          : 'Snoring through the night, '
-              '${fmtMinutes(s.snoringSeconds)} in total',
+          : 'Snoring through the night: ${fmtMinutes(s.snoringSeconds)} in '
+              'total, at most ${(peak * 100).round()} percent of any '
+              '${fmtMinutes(totalSec / shares.length)} stretch',
       excludeSemantics: true,
       child: SizedBox(
-        height: barHeight + _labelHeight,
+        height: chartHeight + _labelHeight,
         width: double.infinity,
         child: CustomPaint(
           painter: _TimelinePainter(
-            buckets: _buckets(s, totalSec),
-            barHeight: barHeight,
+            shares: shares,
+            chartHeight: chartHeight,
             labels: labels,
-            emptyText: s.events.isEmpty ? 'No snoring detected' : null,
+            emptyText: episodes.isEmpty ? 'No snoring detected' : null,
           ),
         ),
       ),
     );
   }
 
-  /// Fraction of each stretch of the night covered by snoring episodes.
-  static List<double> _buckets(SleepSession s, double totalSec) {
-    final n = (totalSec / 60).ceil().clamp(1, maxBars);
+  /// Share (0–1) of each stretch of the night covered by snoring episodes.
+  static List<double> _shares(SleepSession s, double totalSec) {
+    final n = (totalSec / 60).ceil().clamp(1, maxPoints);
     final size = totalSec / n;
     final out = List<double>.filled(n, 0);
     for (final ep in s.episodes()) {
@@ -73,69 +82,108 @@ class SnoreTimeline extends StatelessWidget {
         if (overlap > 0) out[b] += overlap / size;
       }
     }
-    return out;
+    return [for (final v in out) v.clamp(0.0, 1.0).toDouble()];
   }
 }
 
 class _TimelinePainter extends CustomPainter {
   _TimelinePainter({
-    required this.buckets,
-    required this.barHeight,
+    required this.shares,
+    required this.chartHeight,
     required this.labels,
     required this.emptyText,
   });
 
-  final List<double> buckets;
-  final double barHeight;
+  final List<double> shares;
+  final double chartHeight;
 
-  /// Position across the chart (0–1) and text.
+  /// Position across the night (0–1) and text.
   final List<(double, String)> labels;
   final String? emptyText;
 
-  static const _gap = 3.0;
-  static const _minBar = 3.0;
+  /// Room on the left for the percentage labels.
+  static const _axisWidth = 34.0;
+
+  /// Keeps the 100 % line and its label from being cut off at the top.
+  static const _top = 6.0;
   static const _labelStyle =
       TextStyle(color: AmberColors.textMuted, fontSize: 11);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final n = buckets.length;
-    final peak = buckets.fold(0.0, math.max);
-    final barW = math.max(1.0, (size.width - _gap * (n - 1)) / n);
-    final paint = Paint();
-    for (var i = 0; i < n; i++) {
-      final v = peak <= 0 ? 0.0 : buckets[i] / peak;
-      final h = math.max(_minBar, v * barHeight);
-      paint.color = v > 0.52
-          ? AmberColors.accent
-          : v > 0.21
-              ? AmberColors.accentMid
-              : AmberColors.accentDeep;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(i * (barW + _gap), barHeight - h, barW, h),
-          const Radius.circular(2),
-        ),
-        paint,
-      );
+    final left = _axisWidth;
+    final width = math.max(1.0, size.width - left);
+    final plotH = chartHeight - _top;
+    double y(double share) => _top + plotH * (1 - share);
+
+    // Grid lines and percentage labels at 0, 50 and 100 %.
+    final grid = Paint()
+      ..color = AmberColors.textMuted.withValues(alpha: 0.18)
+      ..strokeWidth = 1;
+    for (final pct in const [0, 50, 100]) {
+      final gy = y(pct / 100);
+      canvas.drawLine(Offset(left, gy), Offset(size.width, gy), grid);
+      final tp = _layout('$pct%', 11);
+      tp.paint(canvas, Offset(left - 6 - tp.width, gy - tp.height / 2));
     }
+
+    // Each share sits in the middle of its stretch; the line runs edge to
+    // edge, holding the first and last values.
+    final n = shares.length;
+    final points = [
+      Offset(left, y(shares.first)),
+      for (var i = 0; i < n; i++)
+        Offset(left + width * (i + 0.5) / n, y(shares[i])),
+      Offset(left + width, y(shares.last)),
+    ];
+    final line = Path()..moveTo(points.first.dx, points.first.dy);
+    for (final p in points.skip(1)) {
+      line.lineTo(p.dx, p.dy);
+    }
+    final area = Path.from(line)
+      ..lineTo(left + width, y(0))
+      ..lineTo(left, y(0))
+      ..close();
+    canvas.drawPath(
+      area,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            AmberColors.accent.withValues(alpha: 0.45),
+            AmberColors.accentDeep.withValues(alpha: 0.05),
+          ],
+        ).createShader(Rect.fromLTWH(left, _top, width, plotH)),
+    );
+    canvas.drawPath(
+      line,
+      Paint()
+        ..color = AmberColors.accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round,
+    );
 
     final empty = emptyText;
     if (empty != null) {
       final tp = _layout(empty, 13);
-      tp.paint(canvas,
-          Offset((size.width - tp.width) / 2, (barHeight - tp.height) / 2));
+      tp.paint(
+          canvas,
+          Offset(
+              left + (width - tp.width) / 2, _top + (plotH - tp.height) / 2));
     }
 
     // Hour labels, kept inside the chart and apart from each other.
     var lastRight = double.negativeInfinity;
     for (final (pos, text) in labels) {
       final tp = _layout(text, 11);
-      final x = (pos * size.width - tp.width / 2)
-          .clamp(0.0, math.max(0.0, size.width - tp.width))
+      final x = (left + pos * width - tp.width / 2)
+          .clamp(left, math.max(left, size.width - tp.width))
           .toDouble();
       if (x < lastRight + 8) continue;
-      tp.paint(canvas, Offset(x, barHeight + 8));
+      tp.paint(canvas, Offset(x, chartHeight + 8));
       lastRight = x + tp.width;
     }
   }
@@ -148,8 +196,8 @@ class _TimelinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TimelinePainter old) =>
-      !listEquals(old.buckets, buckets) ||
+      !listEquals(old.shares, shares) ||
       !listEquals(old.labels, labels) ||
       old.emptyText != emptyText ||
-      old.barHeight != barHeight;
+      old.chartHeight != chartHeight;
 }
