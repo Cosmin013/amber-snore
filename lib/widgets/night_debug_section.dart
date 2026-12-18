@@ -47,7 +47,7 @@ class _NightDebugSectionState extends State<NightDebugSection> {
 
   bool get _playing =>
       widget.data.audio != null &&
-      widget.player.playing == widget.data.audio!.path;
+      widget.player.loaded?.id == widget.data.audio!.path;
 
   /// Night time being played, or null.
   double? get _playingAt => _playing ? _position : null;
