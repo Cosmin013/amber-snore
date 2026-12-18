@@ -35,8 +35,9 @@ Start the night, put the phone near the bed and plugged in, and leave the app op
 Sensitivity is under the settings button on Home. The screen dims after 10 seconds
 (tap to wake it); in the morning, press and hold **Stop and save night**.
 
-Settings also has a **Source code** link, which opens the repository set in
-`lib/util/links.dart` (`sourceCodeUrl`) in the browser.
+Settings also has **Send feedback**, which opens an email to `feedbackEmail`,
+and a **Source code** link, which opens `sourceCodeUrl` in the browser (both set
+in `lib/util/links.dart`).
 
 ## Design
 

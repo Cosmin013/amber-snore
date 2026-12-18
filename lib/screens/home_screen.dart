@@ -346,17 +346,17 @@ class _LastNight extends StatelessWidget {
   }
 }
 
-/// Opens the app's source code in the browser.
-Future<void> _openSourceCode(BuildContext context) async {
+/// Opens [uri] in another app (the browser, the email app), or says so if
+/// none can.
+Future<void> _openExternal(
+    BuildContext context, Uri uri, String failMessage) async {
   final messenger = ScaffoldMessenger.of(context);
   var opened = false;
   try {
-    opened = await launchUrl(Uri.parse(sourceCodeUrl),
-        mode: LaunchMode.externalApplication);
+    opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
   } catch (_) {}
   if (!opened) {
-    messenger.showSnackBar(
-        const SnackBar(content: Text('Could not open $sourceCodeUrl')));
+    messenger.showSnackBar(SnackBar(content: Text(failMessage)));
   }
 }
 
@@ -429,6 +429,23 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             const Divider(height: 1),
             ListTile(
               contentPadding: EdgeInsets.zero,
+              leading:
+                  const Icon(Icons.mail_outline, color: AmberColors.accent),
+              title: const Text('Send feedback',
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: AmberColors.text)),
+              subtitle: const Text(feedbackEmail,
+                  style: TextStyle(fontSize: 13, color: AmberColors.textMuted)),
+              trailing:
+                  const Icon(Icons.open_in_new, color: AmberColors.textMuted),
+              onTap: () => _openExternal(context, feedbackMailUri,
+                  'No email app found. Write to $feedbackEmail'),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.code, color: AmberColors.accent),
               title: const Text('Source code',
                   style: TextStyle(
@@ -437,7 +454,8 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                       color: AmberColors.text)),
               trailing:
                   const Icon(Icons.open_in_new, color: AmberColors.textMuted),
-              onTap: () => _openSourceCode(context),
+              onTap: () => _openExternal(context, Uri.parse(sourceCodeUrl),
+                  'Could not open $sourceCodeUrl'),
             ),
             const Divider(height: 1),
             // Only shown once debug mode was turned on from the logo.
