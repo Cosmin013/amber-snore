@@ -15,9 +15,9 @@ dependencies:
   just_audio: ^0.9.42
   material_ui: ^1.14.0
   flutter_litert: ^4.4.0
-  in_app_purchase: ^3.3.2
   flutter_native_splash: ^2.4.8
   audio_session: ^0.1.25
+  url_launcher: ^6.3.3
 dev_dependencies:
   flutter_test:
     sdk: flutter

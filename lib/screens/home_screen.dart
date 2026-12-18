@@ -1,16 +1,17 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/sleep_session.dart';
 import '../services/debug_mode.dart';
 import '../services/session_store.dart';
 import '../theme.dart';
 import '../util/format.dart';
+import '../util/links.dart';
 import '../widgets/amber_background.dart';
 import '../widgets/amber_icons.dart';
 import '../widgets/mini_bars.dart';
-import 'donations_screen.dart';
 import 'recording_screen.dart';
 import 'session_detail_screen.dart';
 
@@ -345,6 +346,20 @@ class _LastNight extends StatelessWidget {
   }
 }
 
+/// Opens the app's source code in the browser.
+Future<void> _openSourceCode(BuildContext context) async {
+  final messenger = ScaffoldMessenger.of(context);
+  var opened = false;
+  try {
+    opened = await launchUrl(Uri.parse(sourceCodeUrl),
+        mode: LaunchMode.externalApplication);
+  } catch (_) {}
+  if (!opened) {
+    messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open $sourceCodeUrl')));
+  }
+}
+
 /// Settings: how easily sounds count as snoring.
 class _SettingsSheet extends StatefulWidget {
   const _SettingsSheet({required this.initial});
@@ -414,20 +429,15 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             const Divider(height: 1),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading:
-                  const Icon(Icons.favorite_outline, color: AmberColors.accent),
-              title: const Text('Support amber',
+              leading: const Icon(Icons.code, color: AmberColors.accent),
+              title: const Text('Source code',
                   style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: AmberColors.text)),
-              subtitle: const Text('Leave a tip for the developer',
-                  style: TextStyle(fontSize: 13, color: AmberColors.textMuted)),
               trailing:
-                  const Icon(Icons.chevron_right, color: AmberColors.textMuted),
-              onTap: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(builder: (_) => const DonationsScreen()),
-              ),
+                  const Icon(Icons.open_in_new, color: AmberColors.textMuted),
+              onTap: () => _openSourceCode(context),
             ),
             const Divider(height: 1),
             // Only shown once debug mode was turned on from the logo.

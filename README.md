@@ -34,23 +34,8 @@ Start the night, put the phone near the bed and plugged in, and leave the app op
 Sensitivity is under the settings button on Home. The screen dims after 10 seconds
 (tap to wake it); in the morning, press and hold **Stop and save night**.
 
-## Tips (Settings → Support amber)
-
-Optional one-off tips through Google Play Billing / App Store in-app purchase
-(`lib/services/tip_jar.dart`, `in_app_purchase` package). Tips unlock nothing.
-Before they show up, create three **consumable** products with these IDs in both
-Google Play Console and App Store Connect (prices come from the store):
-
-| Product ID   | Shown as     |
-|--------------|--------------|
-| `tip_small`  | Small tip    |
-| `tip_medium` | Kind tip     |
-| `tip_large`  | Generous tip |
-
-Google Play only returns products for a build uploaded to a testing track and
-installed by a licence tester; on iOS, enable the In-App Purchase capability and
-test with a sandbox account or a StoreKit configuration file. Missing products are
-hidden; if none exist, the page says tips aren't available.
+Settings also has a **Source code** link, which opens the repository set in
+`lib/util/links.dart` (`sourceCodeUrl`) in the browser.
 
 ## Design
 

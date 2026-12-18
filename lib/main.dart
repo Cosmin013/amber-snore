@@ -24,8 +24,6 @@ void main() {
     systemNavigationBarColor: Colors.transparent,
     systemNavigationBarIconBrightness: Brightness.light,
   ));
-  // Store billing (tips) starts only when the Support page opens, so the
-  // app doesn't contact the store otherwise.
   runApp(const SnoreApp());
 }
 

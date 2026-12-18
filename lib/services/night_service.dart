@@ -13,11 +13,11 @@ class NightService {
 
   static const _channel = MethodChannel('amber/night_service');
 
-  static bool get _supported => !kIsWeb && Platform.isAndroid;
+  static bool get _available => !kIsWeb && Platform.isAndroid;
 
   /// Must be called while the app is in the foreground.
   static Future<void> start() async {
-    if (!_supported) return;
+    if (!_available) return;
     try {
       await _channel.invokeMethod<void>('start');
     } catch (e) {
@@ -27,7 +27,7 @@ class NightService {
   }
 
   static Future<void> stop() async {
-    if (!_supported) return;
+    if (!_available) return;
     try {
       await _channel.invokeMethod<void>('stop');
     } catch (e) {
