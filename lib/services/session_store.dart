@@ -17,6 +17,11 @@ class SessionStore {
   /// Bumped whenever a night is saved or deleted, so lists can refresh.
   final changes = ValueNotifier<int>(0);
 
+  /// The night being recorded right now, if any. [loadAll] leaves it out,
+  /// so its clips can't be played, removed or deleted while the recorder is
+  /// still writing them. It shows up once the night is stopped.
+  String? recordingId;
+
   Future<Directory> _dir(String name) async {
     _root ??= await getApplicationDocumentsDirectory();
     final d = Directory('${_root!.path}/$name');
@@ -55,7 +60,8 @@ class SessionStore {
         try {
           final json =
               jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-          out.add(SleepSession.fromJson(json));
+          final s = SleepSession.fromJson(json);
+          if (s.id != recordingId) out.add(s);
         } catch (_) {
           // Skip unreadable files.
         }

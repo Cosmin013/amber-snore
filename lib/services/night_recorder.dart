@@ -185,6 +185,7 @@ class NightRecorder extends ChangeNotifier {
         Timer.periodic(const Duration(seconds: 1), (_) => _watchdog?.tick());
 
     await WakelockPlus.enable();
+    _store.recordingId = s.id;
     await _store.save(s);
     _autosave = Timer.periodic(const Duration(minutes: 1), (_) {
       // Keeps an open clip playable if the app is killed mid-episode.
@@ -220,6 +221,8 @@ class NightRecorder extends ChangeNotifier {
     await _closeLog();
     await WakelockPlus.disable();
     await NightService.stop();
+    // The last save tells History to reload, now with tonight included.
+    _store.recordingId = null;
     await _save();
     _notify(force: true);
     return session;
