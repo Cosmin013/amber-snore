@@ -39,6 +39,12 @@ Settings also has **Send feedback**, which opens an email to `feedbackEmail`,
 and a **Source code** link, which opens `sourceCodeUrl` in the browser (both set
 in `lib/util/links.dart`).
 
+## How it works
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the code: the path from the microphone to a
+saved clip, how nights and stats are stored, and the widget tree of every screen, with links
+into the source.
+
 ## Design
 
 The look follows `design/Snore App Screens.html` ("amber": warm amber on near-black,
