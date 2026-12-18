@@ -74,20 +74,12 @@ class SessionStore {
     changes.value++;
   }
 
-  /// Removes [clip] from the night and saves it. The audio file is kept until
-  /// [purgeClip] is called, so the removal can still be undone.
-  Future<int> removeClip(SleepSession s, SnoreClip clip) async {
-    final i = s.clips.indexWhere((c) => c.fileName == clip.fileName);
-    if (i < 0) return -1;
-    s.clips.removeAt(i);
+  /// Removes [clip] from the night, saves it, and deletes the clip's audio.
+  Future<void> deleteClip(SleepSession s, SnoreClip clip) async {
+    s.clips.removeWhere((c) => c.fileName == clip.fileName);
     await save(s);
-    return i;
-  }
-
-  /// Puts back a clip taken out with [removeClip].
-  Future<void> restoreClip(SleepSession s, SnoreClip clip, int index) async {
-    s.clips.insert(index.clamp(0, s.clips.length), clip);
-    await save(s);
+    final f = File(await clipPath(clip));
+    if (await f.exists()) await f.delete();
   }
 
   /// Marks [clip] as not snoring (or, with [notSnore] false, as snoring
@@ -100,12 +92,6 @@ class SessionStore {
     final updated = s.clips[i] = s.clips[i].withNotSnore(notSnore);
     await save(s);
     return updated;
-  }
-
-  /// Deletes a removed clip's audio file.
-  Future<void> purgeClip(SnoreClip clip) async {
-    final f = File(await clipPath(clip));
-    if (await f.exists()) await f.delete();
   }
 
   Future<void> delete(SleepSession s) async {

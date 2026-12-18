@@ -112,8 +112,7 @@ class ClipTile extends StatelessWidget {
               ),
               IconButton(
                 tooltip: 'Delete clip from $time',
-                onPressed: () =>
-                    deleteClipWithUndo(context, session, clip, player),
+                onPressed: () => deleteClip(context, session, clip, player),
                 icon: const Icon(Icons.delete_outline,
                     size: 20, color: AmberColors.textMuted),
               ),
@@ -125,36 +124,21 @@ class ClipTile extends StatelessWidget {
   }
 }
 
-/// After confirmation, removes a clip and offers Undo; the audio file is
-/// deleted once the message goes away without Undo.
-Future<void> deleteClipWithUndo(
+/// After confirmation, deletes a clip and its audio. Its snores still count.
+Future<void> deleteClip(
   BuildContext context,
   SleepSession session,
   SnoreClip clip,
   ClipPlayer player,
 ) async {
-  final store = SessionStore.instance;
-  final messenger = ScaffoldMessenger.of(context);
-  if (!await confirmDeleteClip(context)) return;
+  final ok = await confirmDelete(context,
+      title: 'Delete this clip?',
+      message: 'The recording will be removed from this device. Its snore '
+          'time stays in your stats. If it isn’t snoring, use “Not a '
+          'snore” instead.');
+  if (!ok) return;
   if (player.isCurrent(clip)) await player.stop();
-  final index = await store.removeClip(session, clip);
-  if (index < 0) return;
-  messenger.hideCurrentSnackBar();
-  final reason = await messenger
-      .showSnackBar(
-        SnackBar(
-          content: const Text('Clip deleted'),
-          persist: false,
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(label: 'Undo', onPressed: () {}),
-        ),
-      )
-      .closed;
-  if (reason == SnackBarClosedReason.action) {
-    await store.restoreClip(session, clip, index);
-  } else {
-    await store.purgeClip(clip);
-  }
+  await SessionStore.instance.deleteClip(session, clip);
 }
 
 /// Marks a clip as not snoring (or, with [notSnore] false, as snoring

@@ -70,7 +70,12 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   }
 
   Future<void> _delete() async {
-    if (!await confirmDeleteNight(context)) return;
+    if (!await confirmDelete(context,
+        title: 'Delete this night?',
+        message: 'Its summary and snore recordings will be removed from '
+            'this device.')) {
+      return;
+    }
     await _player.stop();
     await _store.delete(widget.session);
     if (mounted) Navigator.of(context).pop(true);
