@@ -85,7 +85,7 @@ class _SessionDetailScreenState extends State<SessionDetailScreen> {
   Widget build(BuildContext context) {
     final s = widget.session;
     final pad = MediaQuery.paddingOf(context);
-    final clips = s.clipsByTime();
+    final clips = s.clips;
     final shown = _showAllClips
         ? clips
         : clips.take(SessionDetailScreen.clipsShown).toList();

@@ -79,7 +79,7 @@ class SessionStore {
   /// they no longer count in the night's stats.
   Future<void> deleteClip(SleepSession s, SnoreClip clip,
       {bool notSnore = false}) async {
-    s.clips.removeWhere((c) => c.fileName == clip.fileName);
+    s.removeClip(clip.fileName);
     if (notSnore) s.removeSnoresIn(clip);
     await save(s);
     final f = File(await clipPath(clip));

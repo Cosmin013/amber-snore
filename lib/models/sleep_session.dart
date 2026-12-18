@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 
 /// How easily sounds count as snoring: the margin (in dB) a sound must rise
@@ -123,6 +124,9 @@ typedef Episode = ({double start, double end});
 typedef HourBucket = ({DateTime hour, double minutes});
 
 /// One night of listening.
+///
+/// Its snores and clips are kept sorted by time and change only through
+/// the methods here; a clip is identified by its file name.
 class SleepSession {
   SleepSession({
     required this.id,
@@ -131,8 +135,10 @@ class SleepSession {
     required this.marginDb,
     List<SnoreEvent>? events,
     List<SnoreClip>? clips,
-  })  : events = events ?? [],
-        clips = clips ?? [];
+  })  : _events = [...?events]
+          ..sort((a, b) => a.offsetSec.compareTo(b.offsetSec)),
+        _clips = [...?clips]
+          ..sort((a, b) => a.offsetSec.compareTo(b.offsetSec));
 
   final String id;
   final DateTime start;
@@ -140,8 +146,15 @@ class SleepSession {
 
   /// The night's sensitivity: dB above the room's noise a sound had to reach.
   final double marginDb;
-  final List<SnoreEvent> events;
-  final List<SnoreClip> clips;
+
+  final List<SnoreEvent> _events;
+  final List<SnoreClip> _clips;
+
+  /// The night's snores, earliest first.
+  late final List<SnoreEvent> events = UnmodifiableListView(_events);
+
+  /// The night's clips, earliest first.
+  late final List<SnoreClip> clips = UnmodifiableListView(_clips);
 
   Duration get duration => end.difference(start);
 
@@ -168,33 +181,46 @@ class SleepSession {
     var merged = e;
     var isNew = true;
     // Snores may arrive out of order, so one can bridge two existing ones.
-    for (var i = events.length - 1; i >= 0; i--) {
-      final other = events[i];
+    for (var i = _events.length - 1; i >= 0; i--) {
+      final other = _events[i];
       if (merged.offsetSec - other.endSec < mergeGapSec &&
           other.offsetSec - merged.endSec < mergeGapSec) {
-        merged = merged.mergedWith(events.removeAt(i));
+        merged = merged.mergedWith(_events.removeAt(i));
         isNew = false;
       }
     }
-    var i = events.length;
-    while (i > 0 && events[i - 1].offsetSec > merged.offsetSec) {
+    var i = _events.length;
+    while (i > 0 && _events[i - 1].offsetSec > merged.offsetSec) {
       i--;
     }
-    events.insert(i, merged);
+    _events.insert(i, merged);
     return isNew;
   }
 
   /// Removes the snores heard during [clip], for a clip the user says isn't
   /// snoring: they no longer count in the night's stats.
-  void removeSnoresIn(SnoreClip clip) => events.removeWhere(clip.covers);
+  void removeSnoresIn(SnoreClip clip) => _events.removeWhere(clip.covers);
+
+  /// Adds [clip], or replaces the clip with the same file name (a clip
+  /// still growing while its episode is recorded).
+  void putClip(SnoreClip clip) {
+    removeClip(clip.fileName);
+    var i = _clips.length;
+    while (i > 0 && _clips[i - 1].offsetSec > clip.offsetSec) {
+      i--;
+    }
+    _clips.insert(i, clip);
+  }
+
+  /// Removes the clip saved as [fileName], if the night has it.
+  void removeClip(String fileName) =>
+      _clips.removeWhere((c) => c.fileName == fileName);
 
   /// Snores grouped into episodes (see [sameEpisode]). Snoring time, share
   /// of the night and the hourly chart all come from these.
   List<Episode> episodes() {
-    final sorted = [...events]
-      ..sort((a, b) => a.offsetSec.compareTo(b.offsetSec));
     final out = <Episode>[];
-    for (final e in sorted) {
+    for (final e in _events) {
       final eEnd = e.offsetSec + e.durationSec;
       if (out.isNotEmpty && sameEpisode(out.last.end, e.offsetSec)) {
         out[out.length - 1] =
@@ -219,13 +245,6 @@ class SleepSession {
   /// Wall-clock time of a point in the night.
   DateTime timeAt(double offsetSec) =>
       start.add(Duration(milliseconds: (offsetSec * 1000).round()));
-
-  /// Clips in the order they were recorded (earliest first), whatever order
-  /// they were saved or loaded in.
-  List<SnoreClip> clipsByTime() => [...clips]..sort((a, b) {
-      final byTime = a.offsetSec.compareTo(b.offsetSec);
-      return byTime != 0 ? byTime : a.fileName.compareTo(b.fileName);
-    });
 
   /// Snoring minutes for each clock hour the night covers (11 pm, 12 am, …).
   List<HourBucket> snoreMinutesByHour() {

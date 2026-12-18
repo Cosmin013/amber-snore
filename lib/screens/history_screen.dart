@@ -199,7 +199,7 @@ class _NightSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = session;
-    final clips = s.clipsByTime();
+    final clips = s.clips;
     final shown = clips.take(HistoryScreen.clipsPerNight).toList();
     final more = clips.length - shown.length;
     final count = '${clips.length} ${clips.length == 1 ? 'clip' : 'clips'}';

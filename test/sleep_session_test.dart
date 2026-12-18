@@ -37,9 +37,19 @@ void main() {
     final middle =
         SnoreClip(fileName: '1_1.wav', offsetSec: 900, durationSec: 12);
     final s = night([], [late, early, middle]);
-    expect(s.clipsByTime(), [early, middle, late]);
-    // The stored list is left as it was.
-    expect(s.clips, [late, early, middle]);
+    expect(s.clips, [early, middle, late]);
+
+    // A growing clip replaces itself; a new one goes in its place in time.
+    s.putClip(middle.withDuration(40));
+    s.putClip(SnoreClip(fileName: '1_3.wav', offsetSec: 2000, durationSec: 12));
+    expect([for (final c in s.clips) c.fileName],
+        ['1_2.wav', '1_1.wav', '1_3.wav', '1_10.wav']);
+    expect(s.clips[1].durationSec, 40);
+
+    s.removeClip('1_1.wav');
+    expect([for (final c in s.clips) c.fileName],
+        ['1_2.wav', '1_3.wav', '1_10.wav']);
+    expect(() => s.clips.removeLast(), throwsUnsupportedError);
   });
 
   group('addSnore', () {

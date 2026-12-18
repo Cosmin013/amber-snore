@@ -474,7 +474,7 @@ class NightRecorder extends ChangeNotifier {
       offsetSec: offsetSec,
       durationSec: 0,
     );
-    s.clips.add(clip);
+    s.putClip(clip);
     return _openClip = _EpisodeClip(
       session: s,
       clip: clip,
@@ -506,10 +506,8 @@ class NightRecorder extends ChangeNotifier {
     if (to <= open.writtenTo) return;
     open.writer.add(ring.range(open.writtenTo, to));
     open.writtenTo = to;
-    final s = open.session;
-    final i = s.clips.indexWhere((c) => c.fileName == open.clip.fileName);
     open.clip = open.clip.withDuration((to - open.from) / sampleRate);
-    if (i >= 0) s.clips[i] = open.clip;
+    open.session.putClip(open.clip);
   }
 
   /// Finishes the open clip with the audio available now.
@@ -525,7 +523,7 @@ class NightRecorder extends ChangeNotifier {
         _log?.add('Episode clip saved: ${open.clip.fileName} '
             '(${open.clip.durationSec.toStringAsFixed(0)} s)');
       } catch (e) {
-        open.session.clips.removeWhere((c) => c.fileName == open.clip.fileName);
+        open.session.removeClip(open.clip.fileName);
         _log?.add('Could not save clip ${open.clip.fileName}: $e');
       }
     }();
