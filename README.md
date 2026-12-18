@@ -14,9 +14,8 @@ Everything stays on the phone: there is no server and no account.
 - **Saves one recording per snoring episode** on the device: a WAV clip that starts with the episode's first snore and ends once no snore has followed for `SleepSession.episodeGapSec` (30 s), stored in the app's private documents folder. Episodes in the stats use the same rule, so there is one clip per episode.
 - **Home** shows last night: minutes of snoring, the share of the night and the number of episodes, and snoring minutes per hour.
 - **History** shows the last 7 nights and each night's clips in recording order. Play or pause a clip,
-  delete it (its snore time stays in the stats), or mark it **Not a snore**: it is greyed out and no
-  longer counts toward the night's stats, but is kept on the device (flagged `notSnore` in the
-  night's file) as a labelled false positive. Tap a night for its full report: snoring time,
+  delete it (its snore time stays in the stats), or tap **Not a snore**: the clip is deleted and
+  its snores are removed from the night, so they no longer count. Tap a night for its full report: snoring time,
   % of the night, episodes, a timeline, and every clip. Delete a whole night from there.
 
 ## Setup

@@ -75,23 +75,15 @@ class SessionStore {
   }
 
   /// Removes [clip] from the night, saves it, and deletes the clip's audio.
-  Future<void> deleteClip(SleepSession s, SnoreClip clip) async {
+  /// With [notSnore], the snores heard during the clip are removed too, so
+  /// they no longer count in the night's stats.
+  Future<void> deleteClip(SleepSession s, SnoreClip clip,
+      {bool notSnore = false}) async {
     s.clips.removeWhere((c) => c.fileName == clip.fileName);
+    if (notSnore) s.removeSnoresIn(clip);
     await save(s);
     final f = File(await clipPath(clip));
     if (await f.exists()) await f.delete();
-  }
-
-  /// Marks [clip] as not snoring (or, with [notSnore] false, as snoring
-  /// again) and saves the night. The clip and its audio are kept.
-  /// Returns the updated clip, or null if it is no longer in the night.
-  Future<SnoreClip?> setNotSnore(
-      SleepSession s, SnoreClip clip, bool notSnore) async {
-    final i = s.clips.indexWhere((c) => c.fileName == clip.fileName);
-    if (i < 0) return null;
-    final updated = s.clips[i] = s.clips[i].withNotSnore(notSnore);
-    await save(s);
-    return updated;
   }
 
   Future<void> delete(SleepSession s) async {
