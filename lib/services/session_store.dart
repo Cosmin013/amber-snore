@@ -72,12 +72,21 @@ class SessionStore {
   }
 
   Future<void> save(SleepSession s) async {
+    await _write(s);
+    changes.value++;
+  }
+
+  Future<void> _write(SleepSession s) async {
     final d = await _dir('sessions');
     final file = File('${d.path}/${s.id}.json');
     final tmp = File('${file.path}.tmp');
     await tmp.writeAsString(jsonEncode(s.toJson()));
     await tmp.rename(file.path);
-    changes.value++;
+  }
+
+  Future<void> _deleteAudio(SnoreClip clip) async {
+    final f = File(await clipPath(clip));
+    if (await f.exists()) await f.delete();
   }
 
   /// Marks [clip] as not snoring, or clears the mark, and saves the night.
@@ -89,18 +98,29 @@ class SessionStore {
   Future<void> deleteClip(SleepSession s, SnoreClip clip) async {
     s.removeClip(clip.fileName);
     await save(s);
-    final f = File(await clipPath(clip));
-    if (await f.exists()) await f.delete();
+    await _deleteAudio(clip);
+  }
+
+  /// Deletes every clip of [nights] and its audio. The nights and their
+  /// stats stay, as when clips are deleted one by one.
+  Future<void> deleteAllClips(List<SleepSession> nights) async {
+    for (final s in nights) {
+      final clips = [...s.clips];
+      if (clips.isEmpty) continue;
+      for (final c in clips) {
+        s.removeClip(c.fileName);
+      }
+      await _write(s);
+      await Future.wait(clips.map(_deleteAudio));
+    }
+    changes.value++;
   }
 
   Future<void> delete(SleepSession s) async {
     final d = await _dir('sessions');
     final file = File('${d.path}/${s.id}.json');
     if (await file.exists()) await file.delete();
-    for (final clip in s.clips) {
-      final f = File(await clipPath(clip));
-      if (await f.exists()) await f.delete();
-    }
+    await Future.wait(s.clips.map(_deleteAudio));
     final debug = await debugDir(s.id);
     if (await debug.exists()) await debug.delete(recursive: true);
     final log = await recordingLog(s.id);

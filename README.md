@@ -15,7 +15,8 @@ Everything stays on the phone: there is no server and no account.
 - **Home** shows last night: minutes of snoring, the share of the night and the number of episodes, and snoring minutes per hour.
 - **History** shows the last 7 nights and each night's clips in recording order. Play or pause a clip,
   delete it (its snore time stays in the stats), or tap **Not a snore**: the clip is kept but
-  greyed out, and its snores no longer count in the night's stats. Tap it again to undo. Tap a night for its full report: snoring time,
+  greyed out, and its snores no longer count in the night's stats. Tap it again to undo.
+  **Delete all clips** removes every recording at once (after asking); the nights and their stats stay. Tap a night for its full report: snoring time,
   % of the night, episodes, a timeline, and every clip. Delete a whole night from there.
 
 ## Setup
