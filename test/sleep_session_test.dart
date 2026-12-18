@@ -104,6 +104,35 @@ void main() {
         SnoreClip.legacyLengthSec);
   });
 
+  test('snores in a clip marked not a snore leave the stats, not the night',
+      () {
+    // Two episodes, 10–20 s and 1000–1010 s, each with its clip.
+    final first = SnoreClip(fileName: 'a', offsetSec: 9, durationSec: 13);
+    final second = SnoreClip(fileName: 'b', offsetSec: 999, durationSec: 13);
+    final events = [
+      for (var t = 10.0; t < 20; t += 3) snore(t),
+      for (var t = 1000.0; t < 1010; t += 3) snore(t),
+    ];
+    final s = night(events, [first, second]);
+    expect(s.episodes().length, 2);
+    final before = s.snoringSeconds;
+
+    s.clips[1] = second.withNotSnore(true);
+    expect(s.episodes(), [(start: 10.0, end: 20.0)]);
+    expect(s.snoringSeconds, closeTo(before - 10, 1e-9));
+    expect(s.snoreClipCount, 1);
+    // Kept, with their data, as labelled examples.
+    expect(s.events.length, events.length);
+    expect(s.clips.length, 2);
+
+    final loaded = SleepSession.fromJson(s.toJson());
+    expect([for (final c in loaded.clips) c.notSnore], [false, true]);
+    expect(loaded.episodes().length, 1);
+
+    s.clips[1] = s.clips[1].withNotSnore(false);
+    expect(s.snoringSeconds, closeTo(before, 1e-9));
+  });
+
   test('keeps the margin, and reads nights saved with a preset', () {
     final s = night([]);
     expect(SleepSession.fromJson(s.toJson()).marginDb, 10);

@@ -99,6 +99,7 @@ class SnoreClip {
     required this.fileName,
     required this.offsetSec,
     required this.durationSec,
+    this.notSnore = false,
   });
 
   /// Length of clips saved before each clip covered a whole episode (they
@@ -114,21 +115,42 @@ class SnoreClip {
   /// Length of the recording, in seconds.
   final double durationSec;
 
+  /// Marked by the user as not snoring (a false positive). The snores in it
+  /// no longer count toward the night's stats, but the clip, its audio and
+  /// its snores' detector and YAMNet data are kept as labelled examples.
+  final bool notSnore;
+
   double get endSec => offsetSec + durationSec;
+
+  /// Whether the snore [e] happened during this clip.
+  bool covers(SnoreEvent e) => e.offsetSec < endSec && e.endSec > offsetSec;
 
   SnoreClip withDuration(double durationSec) => SnoreClip(
         fileName: fileName,
         offsetSec: offsetSec,
         durationSec: durationSec,
+        notSnore: notSnore,
       );
 
-  Map<String, dynamic> toJson() =>
-      {'f': fileName, 'o': offsetSec, 'd': durationSec};
+  SnoreClip withNotSnore(bool notSnore) => SnoreClip(
+        fileName: fileName,
+        offsetSec: offsetSec,
+        durationSec: durationSec,
+        notSnore: notSnore,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'f': fileName,
+        'o': offsetSec,
+        'd': durationSec,
+        if (notSnore) 'notSnore': true,
+      };
 
   factory SnoreClip.fromJson(Map<String, dynamic> j) => SnoreClip(
         fileName: j['f'] as String,
         offsetSec: (j['o'] as num).toDouble(),
         durationSec: (j['d'] as num?)?.toDouble() ?? legacyLengthSec,
+        notSnore: j['notSnore'] == true,
       );
 }
 
@@ -199,9 +221,28 @@ class SleepSession {
     return isNew;
   }
 
-  /// Snores grouped into episodes (see [sameEpisode]).
+  /// Snores that count toward the night's stats: all of them except those
+  /// in clips marked [SnoreClip.notSnore].
+  List<SnoreEvent> get countedEvents {
+    final rejected = [
+      for (final c in clips)
+        if (c.notSnore) c
+    ];
+    if (rejected.isEmpty) return events;
+    return [
+      for (final e in events)
+        if (!rejected.any((c) => c.covers(e))) e,
+    ];
+  }
+
+  /// Clips that count as snoring (not marked [SnoreClip.notSnore]).
+  int get snoreClipCount => clips.where((c) => !c.notSnore).length;
+
+  /// Counted snores ([countedEvents]) grouped into episodes (see
+  /// [sameEpisode]). Snoring time, share of the night and the hourly chart
+  /// all come from these.
   List<Episode> episodes() {
-    final sorted = [...events]
+    final sorted = [...countedEvents]
       ..sort((a, b) => a.offsetSec.compareTo(b.offsetSec));
     final out = <Episode>[];
     for (final e in sorted) {

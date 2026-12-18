@@ -6,8 +6,8 @@ import 'package:just_audio/just_audio.dart';
 import '../models/sleep_session.dart';
 import 'session_store.dart';
 
-/// Plays one snore clip (or one debug recording) at a time; tapping the
-/// playing clip stops it.
+/// Plays one snore clip (or one debug recording) at a time. Tapping the
+/// playing clip pauses it, and tapping it again resumes where it left off.
 class ClipPlayer extends ChangeNotifier {
   ClipPlayer() {
     _stateSub = _player.playerStateStream.listen((s) {
@@ -22,23 +22,37 @@ class ClipPlayer extends ChangeNotifier {
   StreamSubscription<PlayerState>? _stateSub;
   bool _disposed = false;
 
-  /// File name of the clip playing now, or path of a file started with
-  /// [playFrom], if any.
+  /// File name of the clip playing (or paused) now, or path of a file
+  /// started with [playFrom], if any.
   String? playing;
+
+  /// Whether [playing] is paused.
+  bool paused = false;
 
   /// Playback position, while something is playing.
   Stream<Duration> get position => _player.positionStream;
 
-  bool isPlaying(SnoreClip clip) => playing == clip.fileName;
+  /// Whether [clip] is playing right now (not paused).
+  bool isPlaying(SnoreClip clip) => playing == clip.fileName && !paused;
 
-  /// Starts [clip], or stops it if it is already playing.
+  /// Whether [clip] is the one loaded, playing or paused.
+  bool isCurrent(SnoreClip clip) => playing == clip.fileName;
+
+  /// Starts [clip], pauses it if it is playing, or resumes it if paused.
   /// Throws if the file can't be played.
   Future<void> toggle(SnoreClip clip) async {
-    if (isPlaying(clip)) {
-      await stop();
+    if (isCurrent(clip)) {
+      if (paused) {
+        _setPaused(false);
+        unawaited(_player.play());
+      } else {
+        await _player.pause();
+        _setPaused(true);
+      }
       return;
     }
     await _player.stop();
+    _setPaused(false);
     await _player.setFilePath(await SessionStore.instance.clipPath(clip));
     _set(clip.fileName);
     unawaited(_player.play());
@@ -49,13 +63,21 @@ class ClipPlayer extends ChangeNotifier {
   Future<void> playFrom(String path, Duration at) async {
     await _player.stop();
     await _player.setFilePath(path, initialPosition: at);
+    _setPaused(false);
     _set(path);
     unawaited(_player.play());
   }
 
   Future<void> stop() async {
     await _player.stop();
+    _setPaused(false);
     _set(null);
+  }
+
+  void _setPaused(bool v) {
+    if (_disposed || paused == v) return;
+    paused = v;
+    notifyListeners();
   }
 
   void _set(String? v) {
